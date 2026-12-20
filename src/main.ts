@@ -48,6 +48,27 @@ import {
   signOutUserAccount,
   syncChartToActiveAccount
 } from './engine/auth';
+import {
+  ChatQuotaState,
+  ExtraQuestionPackId,
+  EXTRA_QUESTION_PACKS,
+  SUBSCRIPTION_TIERS,
+  SubscriptionTierId,
+  addExtraQuestionPack,
+  changeSubscriptionTier,
+  consumeOneQuestionCredit,
+  getQuotaSummary,
+  loadChatQuotaState
+} from './engine/subscription';
+import {
+  ChatContextMode,
+  ChatMessageItem,
+  askZenithGemini,
+  clearChatHistory,
+  loadChatHistory,
+  saveChatHistory
+} from './engine/geminiChat';
+import { computeSynastryReport } from './engine/synastry';
 
 type ActiveTab =
   | 'big-three'
@@ -56,7 +77,7 @@ type ActiveTab =
   | 'personality-synthesis'
   | 'royal-stars'
   | null;
-type MainViewMode = 'live-sky' | 'chart' | 'cosmic-calendar' | 'profile';
+type MainViewMode = 'live-sky' | 'chart' | 'cosmic-calendar' | 'chatbot' | 'profile';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -105,7 +126,10 @@ const UI_ICONS = {
   resetView: `<svg class="wheel-ctrl-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><polyline points="21 3 21 8 16 8"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/><polyline points="3 21 3 16 8 16"/></svg>`,
   zoomIn: `<svg class="wheel-ctrl-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>`,
   zoomOut: `<svg class="wheel-ctrl-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"/></svg>`,
-  mail: `<svg class="ui-min-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>`
+  mail: `<svg class="ui-min-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>`,
+  chat: `<svg class="ui-min-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1.1-4.9A8 8 0 1 1 21 12z"/><circle cx="9" cy="12" r="0.9" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="0.9" fill="currentColor" stroke="none"/><circle cx="15" cy="12" r="0.9" fill="currentColor" stroke="none"/></svg>`,
+  send: `<svg class="ui-min-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>`,
+  trash: `<svg class="ui-min-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>`
 };
 
 function renderBodyGlyph(glyph: string): string {
@@ -163,11 +187,21 @@ class ZenithApp {
   private newChartSelectedLocation: CityLocation;
   private newChartLocationResults: CityLocation[] = [];
   private searchDebounceTimer: number | null = null;
+  private chatQuota: ChatQuotaState;
+  private chatMessages: ChatMessageItem[] = [];
+  private chatMode: ChatContextMode = 'natal';
+  private chatSynastryIdxA = 0;
+  private chatSynastryIdxB = 1;
+  private chatIsLoading = false;
+  private chatDraftText = '';
+  private subscriptionNotice: string | null = null;
 
   constructor(root: HTMLElement) {
     this.root = root;
     this.profileState = loadProfileSync();
     this.authState = loadAuthStateSync();
+    this.chatQuota = loadChatQuotaState();
+    this.chatMessages = loadChatHistory();
     if (this.authState.currentUser) {
       this.birthInput = this.authState.currentUser.primaryChart;
     } else {
@@ -335,64 +369,59 @@ class ZenithApp {
 
   private initIntroSplashVideo(): void {
     const splashEl = document.getElementById('zenith-intro-splash');
-    const videoEl = document.getElementById('zenith-intro-video') as HTMLVideoElement | null;
-
-    if (!splashEl || !videoEl) return;
+    if (!splashEl) return;
 
     let dismissed = false;
     const dismissSplash = () => {
       if (dismissed) return;
       dismissed = true;
-      splashEl.style.opacity = '0';
-      splashEl.style.pointerEvents = 'none';
+      splashEl.classList.add('is-dismissing');
       window.setTimeout(() => {
-        try {
-          videoEl.pause();
-        } catch {
-          // Ignore
-        }
         splashEl.style.display = 'none';
-      }, 650);
+      }, 700);
     };
 
-    videoEl.addEventListener('ended', dismissSplash);
-    videoEl.addEventListener('error', dismissSplash);
+    // Nebula fades in -> "ZENITH" emerges in center -> smooth transition to app
+    splashEl.classList.remove('is-dismissing', 'is-replaying');
+    splashEl.classList.add('is-active');
 
-    // Ensure playback starts immediately on mobile/PWA/iOS WebView
-    videoEl.muted = true;
-    const playPromise = videoEl.play();
-    if (playPromise !== undefined) {
-      playPromise.catch(() => {
-        // If low-power mode blocks autoplay, allow tap anywhere on splash to play or dismiss
-        splashEl.addEventListener('click', () => {
-          videoEl.play().catch(dismissSplash);
-        }, { once: true });
-      });
-    }
+    const autoTimer = window.setTimeout(dismissSplash, 2600);
+    splashEl.addEventListener(
+      'click',
+      () => {
+        window.clearTimeout(autoTimer);
+        dismissSplash();
+      },
+      { once: true }
+    );
   }
 
   private replayIntroVideo(): void {
     const splashEl = document.getElementById('zenith-intro-splash');
-    const videoEl = document.getElementById('zenith-intro-video') as HTMLVideoElement | null;
-    if (!splashEl || !videoEl) return;
+    if (!splashEl) return;
 
     splashEl.style.display = 'flex';
-    splashEl.style.pointerEvents = 'auto';
-    // Force reflow before fading in
+    splashEl.classList.remove('is-active', 'is-dismissing');
+    // Force reflow to restart CSS keyframe animations
     void splashEl.offsetHeight;
-    splashEl.style.opacity = '1';
+    splashEl.classList.add('is-active');
 
-    videoEl.currentTime = 0;
-    videoEl.play().catch(() => {});
-
-    const onEnded = () => {
-      splashEl.style.opacity = '0';
-      splashEl.style.pointerEvents = 'none';
+    const dismiss = () => {
+      splashEl.classList.add('is-dismissing');
       window.setTimeout(() => {
         splashEl.style.display = 'none';
-      }, 650);
+      }, 700);
     };
-    videoEl.addEventListener('ended', onEnded, { once: true });
+
+    const autoTimer = window.setTimeout(dismiss, 2400);
+    splashEl.addEventListener(
+      'click',
+      () => {
+        window.clearTimeout(autoTimer);
+        dismiss();
+      },
+      { once: true }
+    );
   }
 
   private async initAsyncProfileRecovery(): Promise<void> {
@@ -541,7 +570,7 @@ class ZenithApp {
               keys.forEach((k) => {
                 if (
                   k.startsWith('workbox-precache') ||
-                  (k.startsWith('zenith-pwa-') && k !== 'zenith-pwa-v6.1.2')
+                  (k.startsWith('zenith-pwa-') && k !== 'zenith-pwa-v7.0.0')
                 ) {
                   void caches.delete(k);
                 }
@@ -615,6 +644,7 @@ class ZenithApp {
     const isChartView = this.activeMainView === 'chart';
     const isLiveSkyView = this.activeMainView === 'live-sky';
     const isCosmicCalendarView = this.activeMainView === 'cosmic-calendar';
+    const isChatbotView = this.activeMainView === 'chatbot';
     const isProfileView = this.activeMainView === 'profile';
     const matchedRoyalStars = this.chart.royalStars.filter((s) => s.conjunctions.length > 0);
     const totalRoyalConjs = matchedRoyalStars.reduce(
@@ -646,27 +676,40 @@ class ZenithApp {
 
     this.root.innerHTML = `
       <div class="zenith-shell">
-        <!-- TOP NAVBAR: BRAND + NOTIFICATIONS -->
+        <!-- TOP NAVBAR: BRAND + PROFILE + NOTIFICATIONS -->
         <header class="top-navbar">
           <div class="brand-group" id="brand-replay-intro-btn" style="cursor:pointer;" title="Zenith Ana Sayfa">
             <img src="${import.meta.env.BASE_URL}zenith-logo-v3.png" onerror="this.onerror=null;this.src='./zenith-logo-v3.png';" alt="Zenith Logo" class="brand-logo" width="40" height="40" />
             <div>
               <div class="brand-title">ZENITH</div>
-              <div class="brand-subtitle">İnteraktif Natal &amp; Transit Astroloji Motoru</div>
+              <div class="brand-subtitle">Doğum Haritası &amp; Kozmik Rehber</div>
             </div>
           </div>
 
-          <button
-            type="button"
-            id="open-notifications-btn"
-            class="btn btn-icon btn-notification-bell ${this.isNotificationsUnread() ? 'has-unread' : ''}"
-            aria-label="Günlük ve Haftalık Kozmik Bildirimler${this.isNotificationsUnread() ? ' (yeni)' : ''}"
-            aria-haspopup="dialog"
-            title="Günlük ve Haftalık Kozmik Bildirimler"
-          >
-            ${UI_ICONS.bell}
-            <span id="header-notif-badge" class="notif-count-badge ${this.isNotificationsUnread() ? 'unread' : ''}" aria-hidden="true"></span>
-          </button>
+          <div class="header-actions-group">
+            <button
+              type="button"
+              id="header-profile-btn"
+              class="btn btn-icon header-profile-btn ${isProfileView ? 'active' : ''}"
+              aria-label="Profil ve Kayıtlı Haritalar"
+              aria-current="${isProfileView ? 'page' : 'false'}"
+              title="Profil"
+            >
+              ${UI_ICONS.user}
+            </button>
+
+            <button
+              type="button"
+              id="open-notifications-btn"
+              class="btn btn-icon btn-notification-bell ${this.isNotificationsUnread() ? 'has-unread' : ''}"
+              aria-label="Günlük ve Haftalık Kozmik Bildirimler${this.isNotificationsUnread() ? ' (yeni)' : ''}"
+              aria-haspopup="dialog"
+              title="Bildirimler"
+            >
+              ${UI_ICONS.bell}
+              <span id="header-notif-badge" class="notif-count-badge ${this.isNotificationsUnread() ? 'unread' : ''}" aria-hidden="true"></span>
+            </button>
+          </div>
         </header>
 
         ${
@@ -877,10 +920,17 @@ class ZenithApp {
         `
               : isCosmicCalendarView
                 ? `
-          <!-- SAĞ ALT MENÜ SAYFASI: KOZMİK TAKVİM -->
+          <!-- KOZMİK TAKVİM -->
           <section class="electional-planner-module" id="electional-planner-container" aria-label="30 Günlük Kozmik Zamanlama Takvimi"></section>
         `
-                : `
+                : isChatbotView
+                  ? `
+          <!-- ZENITH CHATBOT (GEMINI ALTYAPILI ASTROLOJİ ASİSTANI) -->
+          <main class="chatbot-page-main" id="zenith-chatbot-page" aria-label="Zenith Chatbot">
+            ${this.renderChatbotViewHtml()}
+          </main>
+        `
+                  : `
           <!-- PROFİL SAYFASI: HESABIM VE İLETİŞİM -->
           <main class="profile-page-view" aria-label="Profil Sayfası: Hesabım ve İletişim">
             <!-- AKTİF PROFİL ÖZET BARI -->
@@ -892,7 +942,7 @@ class ZenithApp {
                 ${
                   this.authState.currentUser
                     ? `<span class="profile-tz-chip" style="color:#27500A; border-color:#C0DD97; background:#EAF3DE;">${UI_ICONS.check} <span>Hesap: ${this.authState.currentUser.email}</span></span>`
-                    : `<span class="profile-tz-chip" style="color:#27500A; border-color:#C0DD97; background:#EAF3DE;">${UI_ICONS.check} <span>Cihazda Kalıcı Kayıtlı</span></span>`
+                    : `<span class="profile-tz-chip" style="color:#27500A; border-color:#C0DD97; background:#EAF3DE;">${UI_ICONS.check} <span>Cihazda Kayıtlı</span></span>`
                 }
               </div>
               ${
@@ -914,7 +964,7 @@ class ZenithApp {
         `
         }
 
-        <!-- BOTTOM NAVIGATION MENU: CANLI GÖKYÜZÜ | DOĞUM HARİTASI | KOZMİK TAKVİM | PROFİL -->
+        <!-- BOTTOM NAVIGATION MENU: CANLI GÖKYÜZÜ | DOĞUM HARİTASI | KOZMİK TAKVİM | ZENITH CHATBOT -->
         <nav class="bottom-nav-bar" aria-label="Alt Ana Menü">
           <div class="bottom-nav-inner">
             <button
@@ -964,20 +1014,26 @@ class ZenithApp {
 
             <button
               type="button"
-              class="bottom-nav-item ${isProfileView ? 'active' : ''}"
-              data-bottom-nav="profile"
-              aria-current="${isProfileView ? 'page' : 'false'}"
+              class="bottom-nav-item ${isChatbotView ? 'active' : ''}"
+              data-bottom-nav="chatbot"
+              aria-current="${isChatbotView ? 'page' : 'false'}"
             >
               <span class="bottom-nav-icon">
-                ${UI_ICONS.user}
+                ${UI_ICONS.chat}
               </span>
               <span class="bottom-nav-label">
-                <span class="bottom-nav-word-primary">Profil</span>
+                <span class="bottom-nav-word-primary">Zenith</span>
+                <span class="bottom-nav-word-secondary">Chatbot</span>
               </span>
             </button>
           </div>
         </nav>
       </div>
+
+      <!-- SUBSCRIPTION & EXTRA QUESTION PACKS DIALOG -->
+      <dialog id="subscription-modal" class="zenith-dialog" closedby="any" aria-labelledby="subscription-modal-title">
+        <div class="dialog-inner" id="subscription-modal-inner"></div>
+      </dialog>
 
       <!-- CONTACT MESSAGE DIALOG (İLETİŞİM MESAJ PENCERESİ) -->
       <dialog id="contact-modal" class="zenith-dialog" closedby="any" aria-labelledby="contact-modal-title">
@@ -1264,10 +1320,566 @@ class ZenithApp {
       this.renderLiveSkyMatcher();
     } else if (isCosmicCalendarView) {
       this.renderElectionalPlanner();
+    } else if (isChatbotView) {
+      this.bindChatbotEvents();
     } else {
       this.renderAuthModalContent();
     }
     this.bindDOMEvents();
+  }
+
+  private renderChatbotViewHtml(): string {
+    const quota = getQuotaSummary(this.chatQuota);
+    const savedCharts = this.getSavedChartsList();
+    const safeIdxA = savedCharts.length > 0 ? Math.min(this.chatSynastryIdxA, savedCharts.length - 1) : 0;
+    const safeIdxB =
+      savedCharts.length > 1
+        ? Math.min(this.chatSynastryIdxB === safeIdxA ? (safeIdxA + 1) % savedCharts.length : this.chatSynastryIdxB, savedCharts.length - 1)
+        : 0;
+    const hasTwoCharts = savedCharts.length >= 2;
+    const synastryPreview =
+      this.chatMode === 'synastry' && hasTwoCharts
+        ? computeSynastryReport(savedCharts[safeIdxA], savedCharts[safeIdxB], this.chart.transitUtcDate)
+        : null;
+
+    const quickPrompts =
+      this.chatMode === 'natal'
+        ? [
+            'Doğum haritamda öne çıkan en güçlü özelliklerim neler?',
+            'Kariyer ve yaşam yönüm için haritam ne söylüyor?',
+            'İlişkilerde nasıl bir enerji taşıyorum?'
+          ]
+        : this.chatMode === 'live-sky'
+          ? [
+              'Bugünkü gökyüzü doğum haritamı nasıl etkiliyor?',
+              'Bu hafta dikkat etmem gereken bir transit var mı?',
+              'Güncel enerjileri en iyi nasıl değerlendirebilirim?'
+            ]
+          : hasTwoCharts
+            ? [
+                'Bu iki haritanın genel ilişki uyumu nasıl?',
+                'İletişimde hangi güçlü yönlerimiz ve zorlanabileceğimiz noktalar var?',
+                'Duygusal bağ ve uzun vadeli uyum açısından neler öne çıkıyor?'
+              ]
+            : ['Uyum analizi için Profil sayfasından ikinci bir harita ekleyebilirsin.'];
+
+    const escapeHtml = (str: string) =>
+      str
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+
+    const formatChatText = (raw: string) =>
+      escapeHtml(raw)
+        .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
+        .replace(/\*(.*?)\*/g, '<em>$1</em>')
+        .replace(/\n/g, '<br />');
+
+    return `
+      <section class="chatbot-header-card">
+        <div class="chatbot-header-top">
+          <div class="chatbot-brand-info">
+            <h1 class="chatbot-title">${UI_ICONS.sparkle} <span>Zenith Asistan</span></h1>
+            <p class="chatbot-subtitle">Gemini destekli kişisel astroloji rehberin</p>
+          </div>
+          <button
+            type="button"
+            id="open-subscription-modal-btn"
+            class="btn chatbot-plan-btn"
+            aria-haspopup="dialog"
+          >
+            ${UI_ICONS.crown}
+            <span>${quota.tier.name} • Paketler</span>
+          </button>
+        </div>
+
+        <div class="chatbot-quota-bar" role="status" aria-live="polite">
+          <div class="chatbot-quota-item">
+            <span class="chatbot-quota-label">Günlük Hak</span>
+            <strong class="chatbot-quota-value">${quota.dailyRemaining}/${quota.dailyLimit}</strong>
+          </div>
+          <div class="chatbot-quota-divider" aria-hidden="true"></div>
+          <div class="chatbot-quota-item">
+            <span class="chatbot-quota-label">Ekstra Soru</span>
+            <strong class="chatbot-quota-value chatbot-quota-extra">+${quota.extraCredits}</strong>
+          </div>
+          <div class="chatbot-quota-divider" aria-hidden="true"></div>
+          <div class="chatbot-quota-item">
+            <span class="chatbot-quota-label">Toplam Kalan</span>
+            <strong class="chatbot-quota-value">${quota.totalAvailable}</strong>
+          </div>
+        </div>
+      </section>
+
+      <section class="chatbot-mode-strip" role="tablist" aria-label="Sohbet Konusu">
+        <button
+          type="button"
+          role="tab"
+          class="chatbot-mode-pill ${this.chatMode === 'natal' ? 'active' : ''}"
+          data-chat-mode="natal"
+          aria-selected="${this.chatMode === 'natal'}"
+        >
+          ${UI_ICONS.natalWheel}
+          <span>Doğum Haritası</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          class="chatbot-mode-pill ${this.chatMode === 'live-sky' ? 'active' : ''}"
+          data-chat-mode="live-sky"
+          aria-selected="${this.chatMode === 'live-sky'}"
+        >
+          ${UI_ICONS.bolt}
+          <span>Canlı Gökyüzü</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          class="chatbot-mode-pill ${this.chatMode === 'synastry' ? 'active' : ''}"
+          data-chat-mode="synastry"
+          aria-selected="${this.chatMode === 'synastry'}"
+        >
+          ${UI_ICONS.user}
+          <span>İki Harita Uyumu</span>
+        </button>
+      </section>
+
+      ${
+        this.chatMode === 'synastry'
+          ? `
+        <section class="chatbot-synastry-card" aria-label="İki Harita Seçimi">
+          ${
+            hasTwoCharts
+              ? `
+            <div class="chatbot-synastry-selectors">
+              <label class="chatbot-select-field">
+                <span>1. Harita</span>
+                <select id="synastry-select-a">
+                  ${savedCharts
+                    .map(
+                      (c, idx) =>
+                        `<option value="${idx}" ${idx === safeIdxA ? 'selected' : ''}>${escapeHtml(c.fullName)} (${c.birthDate})</option>`
+                    )
+                    .join('')}
+                </select>
+              </label>
+              <label class="chatbot-select-field">
+                <span>2. Harita</span>
+                <select id="synastry-select-b">
+                  ${savedCharts
+                    .map(
+                      (c, idx) =>
+                        `<option value="${idx}" ${idx === safeIdxB ? 'selected' : ''}>${escapeHtml(c.fullName)} (${c.birthDate})</option>`
+                    )
+                    .join('')}
+                </select>
+              </label>
+            </div>
+            ${
+              synastryPreview
+                ? `
+              <div class="chatbot-synastry-summary">
+                <span class="chatbot-harmony-badge">Genel Uyum: <strong>%${synastryPreview.harmonyScore}</strong></span>
+                <span class="chatbot-synastry-stats">${synastryPreview.harmoniousCount} uyumlu • ${synastryPreview.challengingCount} dinamik açı</span>
+              </div>
+            `
+                : ''
+            }
+          `
+              : `
+            <div class="chatbot-synastry-empty">
+              <p>İki harita uyumu (sinastri) için hesabında en az <strong>2 kayıtlı doğum haritası</strong> olmalı.</p>
+              <button type="button" id="chatbot-go-profile-btn" class="btn btn-primary">
+                ${UI_ICONS.user} <span>Profile Git ve Harita Ekle</span>
+              </button>
+            </div>
+          `
+          }
+        </section>
+      `
+          : ''
+      }
+
+      <section class="chatbot-thread-card" aria-label="Sohbet Akışı">
+        <div class="chatbot-thread-head">
+          <span class="chatbot-thread-title">
+            ${
+              this.chatMode === 'natal'
+                ? `${escapeHtml(this.birthInput.fullName)} • Doğum Haritası Sohbeti`
+                : this.chatMode === 'live-sky'
+                  ? 'Bugünün Gökyüzü ve Haritan'
+                  : 'İki Harita Uyum Analizi'
+            }
+          </span>
+          ${
+            this.chatMessages.length > 0
+              ? `<button type="button" id="chatbot-clear-btn" class="chatbot-clear-btn" title="Sohbeti Temizle">${UI_ICONS.trash} <span>Temizle</span></button>`
+              : ''
+          }
+        </div>
+
+        <div class="chatbot-messages" id="chatbot-messages-list">
+          ${
+            this.chatMessages.length === 0
+              ? `
+            <div class="chatbot-welcome">
+              <div class="chatbot-welcome-icon">${UI_ICONS.sparkle}</div>
+              <p class="chatbot-welcome-title">Merhaba ${escapeHtml(this.birthInput.fullName.split(' ')[0] || 'Hoş geldin')}!</p>
+              <p class="chatbot-welcome-desc">
+                Doğum haritan, bugünkü gökyüzü etkileri veya kayıtlı iki harita arasındaki uyum hakkında istediğin soruyu sorabilirsin.
+              </p>
+              <div class="chatbot-quick-chips">
+                ${quickPrompts
+                  .map(
+                    (prompt) =>
+                      `<button type="button" class="chatbot-quick-chip" data-chat-quick="${escapeHtml(prompt)}" ${this.chatMode === 'synastry' && !hasTwoCharts ? 'disabled' : ''}>${escapeHtml(prompt)}</button>`
+                  )
+                  .join('')}
+              </div>
+            </div>
+          `
+              : this.chatMessages
+                  .map(
+                    (msg) => `
+              <article class="chatbot-msg ${msg.role === 'user' ? 'is-user' : 'is-assistant'}">
+                <div class="chatbot-msg-meta">
+                  <span>${msg.role === 'user' ? 'Sen' : 'Zenith • Gemini'}</span>
+                  ${
+                    msg.usedSource === 'extra'
+                      ? '<span class="chatbot-msg-tag">Ekstra Soru</span>'
+                      : msg.role === 'assistant' && msg.isLocalFallback
+                        ? '<span class="chatbot-msg-tag">Özet Modu</span>'
+                        : ''
+                  }
+                </div>
+                <div class="chatbot-msg-bubble">${formatChatText(msg.text)}</div>
+              </article>
+            `
+                  )
+                  .join('')
+          }
+          ${
+            this.chatIsLoading
+              ? `<div class="chatbot-typing" aria-live="polite"><span></span><span></span><span></span><em>Yıldızlar yorumlanıyor...</em></div>`
+              : ''
+          }
+        </div>
+
+        <form id="chatbot-composer-form" class="chatbot-composer" novalidate>
+          ${
+            !quota.canAsk
+              ? `
+            <div class="chatbot-limit-banner">
+              <span>Günlük ve ekstra soru hakkınız doldu.</span>
+              <button type="button" id="chatbot-upgrade-inline-btn" class="btn btn-primary">Paketleri Gör</button>
+            </div>
+          `
+              : ''
+          }
+          <div class="chatbot-input-row">
+            <textarea
+              id="chatbot-question-input"
+              class="chatbot-textarea"
+              rows="2"
+              placeholder="${
+                this.chatMode === 'synastry' && !hasTwoCharts
+                  ? 'Önce Profile gidip ikinci bir harita ekleyin...'
+                  : 'Sorunu buraya yaz...'
+              }"
+              ${this.chatIsLoading || (this.chatMode === 'synastry' && !hasTwoCharts) ? 'disabled' : ''}
+            >${escapeHtml(this.chatDraftText)}</textarea>
+            <button
+              type="submit"
+              id="chatbot-send-btn"
+              class="btn btn-primary chatbot-send-btn"
+              aria-label="Soruyu Gönder"
+              ${this.chatIsLoading || !quota.canAsk || (this.chatMode === 'synastry' && !hasTwoCharts) ? 'disabled' : ''}
+            >
+              ${UI_ICONS.send}
+            </button>
+          </div>
+        </form>
+      </section>
+    `;
+  }
+
+  private bindChatbotEvents(): void {
+    const pageEl = document.getElementById('zenith-chatbot-page');
+    if (!pageEl) return;
+
+    const rerenderChat = () => {
+      pageEl.innerHTML = this.renderChatbotViewHtml();
+      this.bindChatbotEvents();
+      const list = document.getElementById('chatbot-messages-list');
+      if (list) list.scrollTop = list.scrollHeight;
+    };
+
+    const listEl = document.getElementById('chatbot-messages-list');
+    if (listEl) listEl.scrollTop = listEl.scrollHeight;
+
+    document.getElementById('open-subscription-modal-btn')?.addEventListener('click', () => {
+      this.subscriptionNotice = null;
+      this.openSubscriptionModal();
+    });
+
+    document.getElementById('chatbot-upgrade-inline-btn')?.addEventListener('click', () => {
+      this.subscriptionNotice = null;
+      this.openSubscriptionModal();
+    });
+
+    document.getElementById('chatbot-go-profile-btn')?.addEventListener('click', () => {
+      this.activeMainView = 'profile';
+      this.renderShell();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+
+    pageEl.querySelectorAll<HTMLButtonElement>('[data-chat-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const mode = btn.getAttribute('data-chat-mode') as ChatContextMode | null;
+        if (mode && mode !== this.chatMode) {
+          this.chatMode = mode;
+          rerenderChat();
+        }
+      });
+    });
+
+    document.getElementById('synastry-select-a')?.addEventListener('change', (e) => {
+      const val = Number((e.target as HTMLSelectElement).value);
+      if (!Number.isNaN(val)) {
+        this.chatSynastryIdxA = val;
+        if (this.chatSynastryIdxB === val) {
+          const len = this.getSavedChartsList().length;
+          this.chatSynastryIdxB = (val + 1) % Math.max(1, len);
+        }
+        rerenderChat();
+      }
+    });
+
+    document.getElementById('synastry-select-b')?.addEventListener('change', (e) => {
+      const val = Number((e.target as HTMLSelectElement).value);
+      if (!Number.isNaN(val)) {
+        this.chatSynastryIdxB = val;
+        if (this.chatSynastryIdxA === val) {
+          const len = this.getSavedChartsList().length;
+          this.chatSynastryIdxA = (val + 1) % Math.max(1, len);
+        }
+        rerenderChat();
+      }
+    });
+
+    document.getElementById('chatbot-clear-btn')?.addEventListener('click', () => {
+      this.chatMessages = [];
+      clearChatHistory();
+      rerenderChat();
+    });
+
+    const inputEl = document.getElementById('chatbot-question-input') as HTMLTextAreaElement | null;
+    inputEl?.addEventListener('input', () => {
+      this.chatDraftText = inputEl.value;
+    });
+
+    const submitQuestion = async (rawQuestion: string) => {
+      const question = rawQuestion.trim();
+      if (!question || this.chatIsLoading) return;
+
+      const quotaCheck = consumeOneQuestionCredit(this.chatQuota);
+      if (!quotaCheck.ok) {
+        this.subscriptionNotice = 'Günlük soru hakkınız ve ekstra soru krediniz doldu. Aşağıdan paket seçebilir veya ek soru alabilirsiniz.';
+        this.openSubscriptionModal();
+        return;
+      }
+
+      this.chatQuota = quotaCheck.nextState;
+      this.chatDraftText = '';
+      const userMsg: ChatMessageItem = {
+        id: `u_${Date.now()}`,
+        role: 'user',
+        text: question,
+        mode: this.chatMode,
+        createdAt: Date.now(),
+        usedSource: quotaCheck.usedSource === 'extra' ? 'extra' : 'daily'
+      };
+      this.chatMessages.push(userMsg);
+      saveChatHistory(this.chatMessages);
+      this.chatIsLoading = true;
+      rerenderChat();
+
+      const savedCharts = this.getSavedChartsList();
+      const synastry =
+        this.chatMode === 'synastry' && savedCharts.length >= 2
+          ? computeSynastryReport(
+              savedCharts[Math.min(this.chatSynastryIdxA, savedCharts.length - 1)],
+              savedCharts[Math.min(this.chatSynastryIdxB, savedCharts.length - 1)],
+              this.chart.transitUtcDate
+            )
+          : null;
+
+      const reply = await askZenithGemini({
+        question,
+        mode: this.chatMode,
+        chart: this.chart,
+        synastry,
+        history: this.chatMessages
+      });
+
+      this.chatIsLoading = false;
+      this.chatMessages.push({
+        id: `a_${Date.now()}`,
+        role: 'assistant',
+        text: reply.text,
+        mode: this.chatMode,
+        createdAt: Date.now(),
+        isLocalFallback: reply.isLocalFallback
+      });
+      saveChatHistory(this.chatMessages);
+      rerenderChat();
+    };
+
+    pageEl.querySelectorAll<HTMLButtonElement>('[data-chat-quick]').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        const prompt = chip.getAttribute('data-chat-quick') || '';
+        void submitQuestion(prompt);
+      });
+    });
+
+    document.getElementById('chatbot-composer-form')?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const val = inputEl?.value || this.chatDraftText;
+      void submitQuestion(val);
+    });
+  }
+
+  private openSubscriptionModal(): void {
+    const dialog = document.getElementById('subscription-modal') as HTMLDialogElement | null;
+    if (!dialog) return;
+    this.setupDialogLightDismissFallback(dialog);
+    this.renderSubscriptionModalContent();
+    if (!dialog.open) {
+      dialog.showModal();
+    }
+  }
+
+  private renderSubscriptionModalContent(): void {
+    const inner = document.getElementById('subscription-modal-inner');
+    const dialog = document.getElementById('subscription-modal') as HTMLDialogElement | null;
+    if (!inner || !dialog) return;
+
+    const quota = getQuotaSummary(this.chatQuota);
+
+    inner.innerHTML = `
+      <div class="dialog-header">
+        <div>
+          <h2 id="subscription-modal-title" style="font-size:1.15rem; font-weight:700; display:flex; align-items:center; gap:0.45rem;">
+            ${UI_ICONS.crown} <span>Abonelik Paketleri &amp; Ekstra Soru</span>
+          </h2>
+          <p style="font-size:0.78rem; color:var(--text-secondary);">
+            Mevcut paket: <strong>${quota.tier.name}</strong> • Günlük kalan: <strong>${quota.dailyRemaining}/${quota.dailyLimit}</strong> • Ekstra soru: <strong>+${quota.extraCredits}</strong>
+          </p>
+        </div>
+        <button type="button" id="close-subscription-modal-btn" class="btn btn-icon" aria-label="Kapat">✕</button>
+      </div>
+
+      ${
+        this.subscriptionNotice
+          ? `<div class="auth-alert success" role="status">${this.subscriptionNotice}</div>`
+          : ''
+      }
+
+      <div class="sub-tier-grid">
+        ${SUBSCRIPTION_TIERS.map((tier) => {
+          const isCurrent = quota.tier.id === tier.id;
+          return `
+            <article class="sub-tier-card ${tier.highlighted ? 'is-featured' : ''} ${isCurrent ? 'is-current' : ''}">
+              <div class="sub-tier-head">
+                <div>
+                  <h3 class="sub-tier-name">${tier.name}</h3>
+                  <p class="sub-tier-tagline">${tier.tagline}</p>
+                </div>
+                <span class="sub-tier-price">${tier.priceLabel}</span>
+              </div>
+              <div class="sub-tier-limit-pill">Günde <strong>${tier.dailyLimit}</strong> soru</div>
+              <ul class="sub-tier-features">
+                ${tier.features.map((f) => `<li>${f}</li>`).join('')}
+              </ul>
+              <button
+                type="button"
+                class="btn ${isCurrent ? 'btn-secondary' : 'btn-primary'} sub-tier-btn"
+                data-select-tier="${tier.id}"
+                ${isCurrent ? 'disabled' : ''}
+              >
+                ${isCurrent ? 'Aktif Paket' : `${tier.name} Paketine Geç`}
+              </button>
+            </article>
+          `;
+        }).join('')}
+      </div>
+
+      <section class="sub-extra-section" aria-label="Ekstra Soru Paketleri">
+        <div class="sub-extra-head">
+          <h3>Ekstra Soru Paketleri</h3>
+          <p>Satın alınan ekstra sorular günlük limitinizden bağımsızdır ve aktif aboneliğiniz boyunca silinmeden kalır.</p>
+        </div>
+        <div class="sub-extra-grid">
+          ${EXTRA_QUESTION_PACKS.map(
+            (pack) => `
+            <article class="sub-extra-card">
+              <div>
+                <div class="sub-extra-title">${pack.name}</div>
+                <div class="sub-extra-desc">${pack.description}</div>
+              </div>
+              <button type="button" class="btn btn-primary sub-pack-btn" data-buy-pack="${pack.id}">
+                +${pack.questions} Soru (${pack.priceLabel})
+              </button>
+            </article>
+          `
+          ).join('')}
+        </div>
+      </section>
+
+      <p class="sub-store-disclaimer">
+        Önizleme modu: App Store / Google Play uygulama içi satın alma bağlantısı yayına alınmadan önce paket seçimleri cihaz üzerinde test amaçlı simüle edilir.
+      </p>
+    `;
+
+    document.getElementById('close-subscription-modal-btn')?.addEventListener('click', () => {
+      dialog.close();
+    });
+
+    inner.querySelectorAll<HTMLButtonElement>('[data-select-tier]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const tierId = btn.getAttribute('data-select-tier') as SubscriptionTierId | null;
+        if (!tierId) return;
+        this.chatQuota = changeSubscriptionTier(this.chatQuota, tierId);
+        const tier = SUBSCRIPTION_TIERS.find((t) => t.id === tierId);
+        this.subscriptionNotice = `${tier?.name || tierId} paketi aktif edildi. Günlük limit: ${tier?.dailyLimit} soru. Ekstra sorularınız korundu.`;
+        this.renderSubscriptionModalContent();
+        if (this.activeMainView === 'chatbot') {
+          const pageEl = document.getElementById('zenith-chatbot-page');
+          if (pageEl) {
+            pageEl.innerHTML = this.renderChatbotViewHtml();
+            this.bindChatbotEvents();
+          }
+        }
+      });
+    });
+
+    inner.querySelectorAll<HTMLButtonElement>('[data-buy-pack]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const packId = btn.getAttribute('data-buy-pack') as ExtraQuestionPackId | null;
+        if (!packId) return;
+        this.chatQuota = addExtraQuestionPack(this.chatQuota, packId);
+        const pack = EXTRA_QUESTION_PACKS.find((p) => p.id === packId);
+        this.subscriptionNotice = `${pack?.name || ''} tanımlandı. Toplam ekstra soru hakkınız: +${this.chatQuota.extraCredits}.`;
+        this.renderSubscriptionModalContent();
+        if (this.activeMainView === 'chatbot') {
+          const pageEl = document.getElementById('zenith-chatbot-page');
+          if (pageEl) {
+            pageEl.innerHTML = this.renderChatbotViewHtml();
+            this.bindChatbotEvents();
+          }
+        }
+      });
+    });
   }
 
   private renderElectionalPlanner(): void {
@@ -2743,7 +3355,7 @@ class ZenithApp {
         <div tabindex="0" role="region" aria-labelledby="planet-table-caption" class="table-wrapper">
           <table class="astro-table">
             <caption id="planet-table-caption">
-              Jeosentrik Tropikal Gezegen Konumları, Placidus Evleri ve Yöneticilik (Dispozitör) Tablosu — (Satıra tıklayarak çarkta vurgulayabilirsiniz)
+              Gezegen Konumları ve Evler — (Detay için satıra dokunun)
             </caption>
             <thead>
               <tr>
@@ -5208,28 +5820,38 @@ class ZenithApp {
   }
 
   private bindDOMEvents(): void {
-    // 1. Main View Navigation (Bottom Menu: Canlı Gökyüzü | Doğum Haritası | Kozmik Takvim | Profil)
+    // 1. Main View Navigation (Bottom Menu: Canlı Gökyüzü | Doğum Haritası | Kozmik Takvim | Zenith Chatbot)
     document.querySelectorAll('.bottom-nav-item[data-bottom-nav]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const targetView = btn.getAttribute('data-bottom-nav') as MainViewMode | null;
         if (targetView && this.activeMainView !== targetView) {
           this.isLiveSkyMetaDropdownOpen = false;
           this.activeMainView = targetView;
-          if (targetView === 'profile') {
-            this.selectedModalLocation = this.birthInput.location;
-            this.authFeedback = null;
-            if (!this.authState.currentUser && this.authState.accounts.length === 0) {
-              this.authViewMode = 'signup';
-            } else if (!this.authState.currentUser) {
-              this.authViewMode = 'signin';
-            }
-          }
           this.renderShell();
           window.scrollTo({ top: 0, behavior: 'smooth' });
         } else if (targetView) {
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }
       });
+    });
+
+    // Header Profile Button (moved next to notification bell)
+    document.getElementById('header-profile-btn')?.addEventListener('click', () => {
+      if (this.activeMainView !== 'profile') {
+        this.isLiveSkyMetaDropdownOpen = false;
+        this.activeMainView = 'profile';
+        this.selectedModalLocation = this.birthInput.location;
+        this.authFeedback = null;
+        if (!this.authState.currentUser && this.authState.accounts.length === 0) {
+          this.authViewMode = 'signup';
+        } else if (!this.authState.currentUser) {
+          this.authViewMode = 'signin';
+        }
+        this.renderShell();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      } else {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
     });
 
     document.getElementById('nav-chart-view-btn')?.addEventListener('click', () => {

@@ -12,9 +12,9 @@
     <meta name="apple-mobile-web-app-title" content="Zenith" />
     <meta
       name="description"
-      content="Zenith — Milimetrik astronomik doğrulukla doğum haritası (Natal), Placidus ev sistemi ve anlık gökyüzü transitlerini hesaplayan interaktif mobil vektör astroloji PWA uygulaması."
+      content="Zenith — Kişisel doğum haritası, canlı gökyüzü yorumları, kozmik takvim ve Gemini destekli astroloji asistanı."
     />
-    <title>ZENITH — İnteraktif Astroloji &amp; Transit Haritası</title>
+    <title>ZENITH — Doğum Haritası &amp; Kozmik Rehber</title>
     <link rel="manifest" href="%BASE_URL%manifest.json" />
     <link rel="icon" type="image/png" href="%BASE_URL%zenith-logo-v3.png" />
     <link rel="apple-touch-icon" href="%BASE_URL%zenith-logo-v3.png" />
@@ -26,23 +26,24 @@
     />
   </head>
   <body>
-    <!-- FULL-SCREEN INTRO SPLASH VIDEO -->
+    <!-- FULL-SCREEN BLACK NEBULA SPLASH -->
     <div
       id="zenith-intro-splash"
+      class="zenith-nebula-splash"
       role="dialog"
-      aria-label="Zenith Açılış Videosu"
-      style="position:fixed;inset:0;inline-size:100vw;block-size:100dvh;z-index:99999;background:#F6F1E8;display:flex;align-items:center;justify-content:center;overflow:hidden;transition:opacity 0.65s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.65s ease;"
+      aria-label="Zenith Açılış Ekranı"
     >
-      <video
-        id="zenith-intro-video"
-        src="%BASE_URL%zenith.mp4"
-        autoplay
-        muted
-        playsinline
-        webkit-playsinline
-        preload="auto"
-        style="inline-size:100%;block-size:100%;object-fit:cover;display:block;background:#F6F1E8;"
-      ></video>
+      <img
+        id="zenith-nebula-img"
+        class="zenith-nebula-img"
+        src="%BASE_URL%zenith-nebula.jpg"
+        alt=""
+        aria-hidden="true"
+      />
+      <div class="zenith-nebula-vignette" aria-hidden="true"></div>
+      <div class="zenith-nebula-brand" aria-live="polite">
+        <span class="zenith-nebula-wordmark">ZENITH</span>
+      </div>
     </div>
 
     <div id="zenith-app"></div>

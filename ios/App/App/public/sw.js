@@ -1,4 +1,4 @@
-const CACHE_NAME = 'zenith-pwa-v6.1.2';
+const CACHE_NAME = 'zenith-pwa-v7.0.0';
 const PROFILE_CACHE_NAME = 'zenith-user-profile-cache-v1';
 const BASE_PATH = '/zenith';
 
@@ -6,6 +6,7 @@ const PRECACHE_URLS = [
   '/zenith',
   '/zenith/manifest.json',
   '/zenith/zenith-logo-v3.png',
+  '/zenith/zenith-nebula.jpg',
   '/zenith/logo.png',
   '/zenith/icon-192.png',
   '/zenith/icon-512.png',
