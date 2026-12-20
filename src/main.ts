@@ -570,7 +570,7 @@ class ZenithApp {
               keys.forEach((k) => {
                 if (
                   k.startsWith('workbox-precache') ||
-                  (k.startsWith('zenith-pwa-') && k !== 'zenith-pwa-v7.0.0')
+                  (k.startsWith('zenith-pwa-') && k !== 'zenith-pwa-v7.0.1')
                 ) {
                   void caches.delete(k);
                 }
@@ -4046,7 +4046,6 @@ class ZenithApp {
       return '';
     }
 
-    const unmatchedStars = this.chart.royalStars.filter((s) => s.conjunctions.length === 0);
     const birthYear = this.birthInput.birthDate.split('-')[0] || '2000';
 
     return `
@@ -4060,7 +4059,7 @@ class ZenithApp {
                   <div class="royal-star-card-top">
                     <div class="royal-star-card-title-block">
                       <div class="royal-star-direction">
-                        <span>★ AKTİF KRALİYET YILDIZI (${idx + 1}/${matchedStars.length})</span>
+                        <span>${matchedStars.length > 1 ? `★ AKTİF KRALİYET YILDIZI (${idx + 1}/${matchedStars.length})` : '★ AKTİF KRALİYET YILDIZI'}</span>
                         <span>•</span>
                         <span>${star.persianTitle} (${star.archangel})</span>
                       </div>
@@ -4139,69 +4138,6 @@ class ZenithApp {
             })
             .join('')}
         </div>
-
-        ${
-          unmatchedStars.length > 0
-            ? `
-          <div style="display:flex; flex-direction:column; gap:0.65rem;">
-            <div style="font-size:0.84rem; font-weight:700; color:var(--text-primary); display:flex; align-items:center; flex-wrap:wrap; gap:0.4rem;">
-              ${UI_ICONS.crown}
-              <span>Haritanızdaki Diğer Pers Kraliyet Yıldızları &amp; Ev Yerleşimleri (${unmatchedStars.length} Kraliyet Yıldızı)</span>
-            </div>
-            <div class="royal-stars-grid">
-              ${unmatchedStars
-                .map((star) => {
-                  const elColor = ELEMENT_COLORS[star.sign.element].primary;
-                  return `
-                    <article class="royal-star-card">
-                      <div class="royal-star-card-top">
-                        <div class="royal-star-card-title-block">
-                          <div class="royal-star-direction">
-                            <span>★ PERS KRALİYET YILDIZI EV YERLEŞİMİ</span>
-                            <span>•</span>
-                            <span>${star.persianTitle} (${star.archangel})</span>
-                          </div>
-                          <h3 class="royal-star-title">
-                            <span style="color:var(--p-terracotta);">★</span>
-                            <span>${star.name}</span>
-                            <span class="royal-star-sub">${star.constellation}</span>
-                          </h3>
-                        </div>
-                        <span class="badge royal-card-deg-badge">
-                          <span>Doğum Yılı (${birthYear}): <strong>${star.sign.glyph} ${star.fullFormatted}</strong></span>
-                        </span>
-                      </div>
-
-                      <div class="royal-star-meta-bar">
-                        <span class="profile-meta-chip royal-meta-wrap-chip">
-                          <strong>Kritik Derece:</strong>
-                          <span style="color:${elColor}; font-weight:700;">${star.sign.glyph} ${star.fullFormatted}</span>
-                        </span>
-                        <span class="profile-meta-chip royal-meta-wrap-chip">
-                          <strong>Placidus Evi:</strong> ${star.house}. Ev
-                        </span>
-                        <span class="profile-meta-chip royal-meta-wrap-chip">
-                          <strong>En Yakın Gök Cismi:</strong> ${star.closestTarget.glyph} ${star.closestTarget.name} (${star.closestTarget.distanceFormatted})
-                        </span>
-                      </div>
-
-                      <div class="royal-star-house-box" style="border-block-start:none; padding-block-start:0;">
-                        <div class="royal-house-row">
-                          ${formatMarkdownBold(star.housePlacementInterpretation)}
-                        </div>
-                        <div class="royal-house-row">
-                          <strong>Kraliyet Arketipi (${star.coreArchetype}):</strong> ${formatMarkdownBold(star.royalPromise)}
-                        </div>
-                      </div>
-                    </article>
-                  `;
-                })
-                .join('')}
-            </div>
-          </div>
-        `
-            : ''
-        }
       </div>
     `;
   }
