@@ -626,7 +626,7 @@ class ZenithApp {
               keys.forEach((k) => {
                 if (
                   k.startsWith('workbox-precache') ||
-                  (k.startsWith('zenith-pwa-') && k !== 'zenith-pwa-v7.0.7')
+                  (k.startsWith('zenith-pwa-') && k !== 'zenith-pwa-v7.0.8')
                 ) {
                   void caches.delete(k);
                 }
@@ -1711,7 +1711,161 @@ class ZenithApp {
                 ? `
               <div class="chatbot-synastry-summary">
                 <span class="chatbot-harmony-badge">Genel Uyum: <strong>%${synastryPreview.harmonyScore}</strong></span>
-                <span class="chatbot-synastry-stats">${synastryPreview.harmoniousCount} uyumlu • ${synastryPreview.challengingCount} dinamik açı</span>
+                <span class="chatbot-synastry-stats">${synastryPreview.harmoniousCount} uyumlu • ${synastryPreview.neutralCount} kavuşum • ${synastryPreview.challengingCount} dinamik açı</span>
+              </div>
+
+              <div class="synastry-detail-report">
+                <p class="synastry-overview-text">${formatMarkdownBold(synastryPreview.overviewNarrative)}</p>
+
+                <div class="synastry-categories-grid">
+                  ${synastryPreview.categoryScores
+                    .map(
+                      (cat) => `
+                    <div class="synastry-cat-card">
+                      <div class="synastry-cat-head">
+                        <span>${escapeHtml(cat.label)}</span>
+                        <strong>%${cat.score}</strong>
+                      </div>
+                      <div class="progress-track">
+                        <div class="progress-fill" style="width:${cat.score}%; background:${cat.score >= 70 ? 'var(--p-green)' : cat.score >= 55 ? 'var(--p-terracotta)' : 'var(--p-destructive)'};"></div>
+                      </div>
+                      <p class="synastry-cat-desc">${escapeHtml(cat.summary)}</p>
+                    </div>
+                  `
+                    )
+                    .join('')}
+                </div>
+
+                ${(() => {
+                  const sunA = synastryPreview.chartA.planets.find((p) => p.id === 'sun')!;
+                  const moonA = synastryPreview.chartA.planets.find((p) => p.id === 'moon')!;
+                  const venusA = synastryPreview.chartA.planets.find((p) => p.id === 'venus')!;
+                  const marsA = synastryPreview.chartA.planets.find((p) => p.id === 'mars')!;
+                  const sunB = synastryPreview.chartB.planets.find((p) => p.id === 'sun')!;
+                  const moonB = synastryPreview.chartB.planets.find((p) => p.id === 'moon')!;
+                  const venusB = synastryPreview.chartB.planets.find((p) => p.id === 'venus')!;
+                  const marsB = synastryPreview.chartB.planets.find((p) => p.id === 'mars')!;
+                  const rows = [
+                    { label: 'Güneş', a: `${sunA.sign.glyph} ${sunA.degreeFormatted} ${sunA.sign.name}`, b: `${sunB.sign.glyph} ${sunB.degreeFormatted} ${sunB.sign.name}` },
+                    { label: 'Ay', a: `${moonA.sign.glyph} ${moonA.degreeFormatted} ${moonA.sign.name}`, b: `${moonB.sign.glyph} ${moonB.degreeFormatted} ${moonB.sign.name}` },
+                    { label: 'Yükselen', a: `${synastryPreview.chartA.angles.asc.sign.glyph} ${synastryPreview.chartA.angles.asc.degreeFormatted} ${synastryPreview.chartA.angles.asc.sign.name}`, b: `${synastryPreview.chartB.angles.asc.sign.glyph} ${synastryPreview.chartB.angles.asc.degreeFormatted} ${synastryPreview.chartB.angles.asc.sign.name}` },
+                    { label: 'Venüs', a: `${venusA.sign.glyph} ${venusA.degreeFormatted} ${venusA.sign.name}`, b: `${venusB.sign.glyph} ${venusB.degreeFormatted} ${venusB.sign.name}` },
+                    { label: 'Mars', a: `${marsA.sign.glyph} ${marsA.degreeFormatted} ${marsA.sign.name}`, b: `${marsB.sign.glyph} ${marsB.degreeFormatted} ${marsB.sign.name}` }
+                  ];
+                  return `
+                    <div class="synastry-compare-box">
+                      <h3 class="synastry-section-title">Temel Gezegen Karşılaştırması</h3>
+                      <div class="synastry-compare-grid synastry-compare-head">
+                        <span>Nokta</span>
+                        <span>${escapeHtml(synastryPreview.personA.fullName.split(' ')[0])}</span>
+                        <span>${escapeHtml(synastryPreview.personB.fullName.split(' ')[0])}</span>
+                      </div>
+                      ${rows
+                        .map(
+                          (r) => `
+                        <div class="synastry-compare-grid synastry-compare-row">
+                          <strong>${r.label}</strong>
+                          <span>${r.a}</span>
+                          <span>${r.b}</span>
+                        </div>
+                      `
+                        )
+                        .join('')}
+                    </div>
+                  `;
+                })()}
+
+                <div class="synastry-aspects-box">
+                  <h3 class="synastry-section-title">Öne Çıkan Sinastri Açıları (${synastryPreview.topAspects.length})</h3>
+                  <div class="synastry-aspects-list">
+                    ${
+                      synastryPreview.topAspects.length > 0
+                        ? synastryPreview.topAspects
+                            .map(
+                              (asp) => `
+                          <article class="synastry-aspect-item is-${asp.nature}">
+                            <div class="synastry-aspect-head">
+                              <strong>
+                                ${escapeHtml(synastryPreview.personA.fullName.split(' ')[0])} ${renderBodyGlyph(asp.bodyAGlyph)} ${asp.bodyAName}
+                                <span class="synastry-asp-glyph">${asp.aspectGlyph}</span>
+                                ${escapeHtml(synastryPreview.personB.fullName.split(' ')[0])} ${renderBodyGlyph(asp.bodyBGlyph)} ${asp.bodyBName}
+                              </strong>
+                              <span class="badge synastry-asp-badge is-${asp.nature}">${asp.aspectName} • ${asp.orbFormatted}</span>
+                            </div>
+                            <p class="synastry-aspect-desc">${escapeHtml(asp.explanation)}</p>
+                          </article>
+                        `
+                            )
+                            .join('')
+                        : `<p class="synastry-cat-desc">6° orb içinde majör sinastri açısı tespit edilmedi.</p>`
+                    }
+                  </div>
+                </div>
+
+                ${
+                  synastryPreview.strengths.length > 0
+                    ? `
+                  <div class="synastry-summary-block is-strength">
+                    <h3 class="synastry-section-title">${UI_ICONS.check} Güçlü Yönler</h3>
+                    <ul>
+                      ${synastryPreview.strengths.map((s) => `<li>${escapeHtml(s)}</li>`).join('')}
+                    </ul>
+                  </div>
+                `
+                    : ''
+                }
+
+                ${
+                  synastryPreview.challenges.length > 0
+                    ? `
+                  <div class="synastry-summary-block is-challenge">
+                    <h3 class="synastry-section-title">${UI_ICONS.alert} Dikkat Edilmesi Gerekenler</h3>
+                    <ul>
+                      ${synastryPreview.challenges.map((c) => `<li>${escapeHtml(c)}</li>`).join('')}
+                    </ul>
+                  </div>
+                `
+                    : ''
+                }
+
+                ${this.renderShareRowHtml(
+                  {
+                    v: 1,
+                    kind: 'chatbot',
+                    badge: 'İki Harita Uyumu',
+                    title: `${synastryPreview.personA.fullName} & ${synastryPreview.personB.fullName} — Uyum Raporu`,
+                    subtitle: `Genel Uyum: %${synastryPreview.harmonyScore} (${synastryPreview.harmoniousCount} uyumlu • ${synastryPreview.neutralCount} kavuşum • ${synastryPreview.challengingCount} dinamik)`,
+                    body: synastryPreview.overviewNarrative,
+                    sections: [
+                      {
+                        heading: 'Genel Değerlendirme',
+                        text: synastryPreview.overviewNarrative
+                      },
+                      {
+                        heading: 'Alt Uyum Skorları',
+                        text: synastryPreview.categoryScores
+                          .map((c) => `${c.label}: %${c.score} — ${c.summary}`)
+                          .join('\n')
+                      },
+                      {
+                        heading: 'Öne Çıkan Sinastri Açıları',
+                        text: synastryPreview.topAspects
+                          .map(
+                            (a) =>
+                              `• ${synastryPreview.personA.fullName.split(' ')[0]} ${a.bodyAName} ${a.aspectGlyph} ${synastryPreview.personB.fullName.split(' ')[0]} ${a.bodyBName} (${a.aspectName}, ${a.orbFormatted}): ${a.explanation}`
+                          )
+                          .join('\n')
+                      },
+                      ...(synastryPreview.strengths.length > 0
+                        ? [{ heading: 'Güçlü Yönler', text: synastryPreview.strengths.join('\n') }]
+                        : []),
+                      ...(synastryPreview.challenges.length > 0
+                        ? [{ heading: 'Dikkat Edilmesi Gerekenler', text: synastryPreview.challenges.join('\n') }]
+                        : [])
+                    ]
+                  },
+                  `synastry_${safeIdxA}_${safeIdxB}`
+                )}
               </div>
             `
                 : ''
