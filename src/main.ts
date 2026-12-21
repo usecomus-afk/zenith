@@ -71,7 +71,10 @@ import {
 import {
   ShareablePanelPayload,
   clearShareParamFromUrl,
+  decodeCompressedShareFromUrl,
   decodeSharePayloadFromUrl,
+  fetchShortSharePayload,
+  getShortShareIdFromUrl,
   shareInfoPanel
 } from './engine/share';
 import {
@@ -223,6 +226,8 @@ class ZenithApp {
     this.chatQuota = loadChatQuotaState();
     this.chatMessages = loadChatHistory();
     this.pendingSharedPayload = decodeSharePayloadFromUrl();
+    const shortShareId = getShortShareIdFromUrl();
+    const hasCompressedShare = new URLSearchParams(window.location.search).has('z');
     if (this.authState.currentUser) {
       this.birthInput = this.authState.currentUser.primaryChart;
     } else {
@@ -235,7 +240,7 @@ class ZenithApp {
     initZenithAnalytics();
     this.recalculateChart();
     this.initNativeAppFeelGuards();
-    if (!this.pendingSharedPayload) {
+    if (!this.pendingSharedPayload && !shortShareId && !hasCompressedShare) {
       this.initIntroSplashVideo();
     } else {
       const splashEl = document.getElementById('zenith-intro-splash');
@@ -251,6 +256,22 @@ class ZenithApp {
       const payload = this.pendingSharedPayload;
       this.pendingSharedPayload = null;
       this.openSharedContentModal(payload);
+    } else if (shortShareId) {
+      void fetchShortSharePayload(shortShareId).then((loaded) => {
+        if (loaded) {
+          this.openSharedContentModal(loaded);
+        } else {
+          this.initIntroSplashVideo();
+        }
+      });
+    } else if (hasCompressedShare) {
+      void decodeCompressedShareFromUrl().then((loaded) => {
+        if (loaded) {
+          this.openSharedContentModal(loaded);
+        } else {
+          this.initIntroSplashVideo();
+        }
+      });
     }
     void this.initAsyncProfileRecovery();
   }
@@ -605,7 +626,7 @@ class ZenithApp {
               keys.forEach((k) => {
                 if (
                   k.startsWith('workbox-precache') ||
-                  (k.startsWith('zenith-pwa-') && k !== 'zenith-pwa-v7.0.6')
+                  (k.startsWith('zenith-pwa-') && k !== 'zenith-pwa-v7.0.7')
                 ) {
                   void caches.delete(k);
                 }
