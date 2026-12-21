@@ -605,7 +605,7 @@ class ZenithApp {
               keys.forEach((k) => {
                 if (
                   k.startsWith('workbox-precache') ||
-                  (k.startsWith('zenith-pwa-') && k !== 'zenith-pwa-v7.0.5')
+                  (k.startsWith('zenith-pwa-') && k !== 'zenith-pwa-v7.0.6')
                 ) {
                   void caches.delete(k);
                 }
@@ -1128,7 +1128,7 @@ class ZenithApp {
                   type="text"
                   id="contact-sender-name"
                   name="senderName"
-                  value="${this.authState.currentUser ? this.authState.currentUser.fullName : this.birthInput.fullName}"
+                  value="${this.authState.currentUser ? this.authState.currentUser.fullName : this.hasRealUserChart() ? this.birthInput.fullName : ''}"
                   placeholder="Adınız Soyadınız"
                   autocomplete="name"
                   required
@@ -1384,6 +1384,14 @@ class ZenithApp {
       this.renderAuthModalContent();
     }
     this.bindDOMEvents();
+  }
+
+  private hasRealUserChart(): boolean {
+    return Boolean(
+      this.authState.currentUser ||
+        this.profileState.isUserCustomized ||
+        this.getSavedChartsList().length > 0
+    );
   }
 
   private renderShareRowHtml(payload: ShareablePanelPayload, key: string): string {
@@ -1707,7 +1715,9 @@ class ZenithApp {
           <span class="chatbot-thread-title">
             ${
               this.chatMode === 'natal'
-                ? `${escapeHtml(this.birthInput.fullName)} • Doğum Haritası Sohbeti`
+                ? this.hasRealUserChart()
+                  ? `${escapeHtml(this.birthInput.fullName)} • Doğum Haritası Sohbeti`
+                  : 'Doğum Haritası Sohbeti'
                 : this.chatMode === 'live-sky'
                   ? 'Bugünün Gökyüzü ve Haritan'
                   : 'İki Harita Uyum Analizi'
@@ -1726,7 +1736,11 @@ class ZenithApp {
               ? `
             <div class="chatbot-welcome">
               <div class="chatbot-welcome-icon">${UI_ICONS.sparkle}</div>
-              <p class="chatbot-welcome-title">Merhaba ${escapeHtml(this.birthInput.fullName.split(' ')[0] || 'Hoş geldin')}!</p>
+              <p class="chatbot-welcome-title">${
+                this.hasRealUserChart()
+                  ? `Merhaba ${escapeHtml(this.birthInput.fullName.split(' ')[0])}!`
+                  : 'Merhaba!'
+              }</p>
               <p class="chatbot-welcome-desc">
                 Doğum haritan, bugünkü gökyüzü etkileri veya kayıtlı iki harita arasındaki uyum hakkında istediğin soruyu sorabilirsin.
               </p>
@@ -1762,7 +1776,9 @@ class ZenithApp {
                           v: 1,
                           kind: 'chatbot',
                           badge: 'Zenith Asistan',
-                          title: `${this.birthInput.fullName} — Astroloji Yorumu`,
+                          title: this.hasRealUserChart()
+                            ? `${this.birthInput.fullName} — Astroloji Yorumu`
+                            : 'Zenith — Astroloji Yorumu',
                           subtitle:
                             msg.mode === 'natal'
                               ? 'Doğum Haritası'
