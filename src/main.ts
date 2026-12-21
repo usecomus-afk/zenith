@@ -605,7 +605,7 @@ class ZenithApp {
               keys.forEach((k) => {
                 if (
                   k.startsWith('workbox-precache') ||
-                  (k.startsWith('zenith-pwa-') && k !== 'zenith-pwa-v7.0.4')
+                  (k.startsWith('zenith-pwa-') && k !== 'zenith-pwa-v7.0.5')
                 ) {
                   void caches.delete(k);
                 }
@@ -971,13 +971,23 @@ class ZenithApp {
             <!-- AKTİF PROFİL ÖZET BARI -->
             <section class="profile-page-banner" aria-label="Aktif Doğum Haritası Özeti">
               <div class="profile-summary-info">
-                <span class="profile-meta-chip"><strong>${input.fullName}</strong> • ${input.birthDate} • ${input.birthTime}</span>
-                <span class="profile-meta-chip">${UI_ICONS.pin} <span>${input.location.name} (${input.location.latitude.toFixed(2)}°K, ${input.location.longitude.toFixed(2)}°D)</span></span>
-                <span class="profile-tz-chip">${input.location.timezone} (${utcOffsetFormatted})</span>
                 ${
-                  this.authState.currentUser
-                    ? `<span class="profile-tz-chip" style="color:#27500A; border-color:#C0DD97; background:#EAF3DE;">${UI_ICONS.check} <span>Hesap: ${this.authState.currentUser.email}</span></span>`
-                    : `<span class="profile-tz-chip" style="color:#27500A; border-color:#C0DD97; background:#EAF3DE;">${UI_ICONS.check} <span>Cihazda Kayıtlı</span></span>`
+                  this.authState.currentUser ||
+                  this.profileState.isUserCustomized ||
+                  this.getSavedChartsList().length > 0
+                    ? `
+                  <span class="profile-meta-chip"><strong>${input.fullName}</strong> • ${input.birthDate} • ${input.birthTime}</span>
+                  <span class="profile-meta-chip">${UI_ICONS.pin} <span>${input.location.name} (${input.location.latitude.toFixed(2)}°K, ${input.location.longitude.toFixed(2)}°D)</span></span>
+                  <span class="profile-tz-chip">${input.location.timezone} (${utcOffsetFormatted})</span>
+                  ${
+                    this.authState.currentUser
+                      ? `<span class="profile-tz-chip" style="color:#27500A; border-color:#C0DD97; background:#EAF3DE;">${UI_ICONS.check} <span>Hesap: ${this.authState.currentUser.email}</span></span>`
+                      : `<span class="profile-tz-chip" style="color:#27500A; border-color:#C0DD97; background:#EAF3DE;">${UI_ICONS.check} <span>Cihazda Kayıtlı</span></span>`
+                  }
+                `
+                    : `
+                  <span class="profile-meta-chip">Henüz kayıtlı bir doğum haritası bulunmuyor.</span>
+                `
                 }
                 ${
                   isBossModeActive(this.chatQuota)
