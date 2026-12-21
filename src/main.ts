@@ -235,7 +235,14 @@ class ZenithApp {
     initZenithAnalytics();
     this.recalculateChart();
     this.initNativeAppFeelGuards();
-    this.initIntroSplashVideo();
+    if (!this.pendingSharedPayload) {
+      this.initIntroSplashVideo();
+    } else {
+      const splashEl = document.getElementById('zenith-intro-splash');
+      if (splashEl) {
+        splashEl.style.display = 'none';
+      }
+    }
     this.initPwaInstallListener();
     this.registerServiceWorker();
     this.renderShell();
@@ -243,9 +250,7 @@ class ZenithApp {
     if (this.pendingSharedPayload) {
       const payload = this.pendingSharedPayload;
       this.pendingSharedPayload = null;
-      window.setTimeout(() => {
-        this.openSharedContentModal(payload);
-      }, 250);
+      this.openSharedContentModal(payload);
     }
     void this.initAsyncProfileRecovery();
   }
@@ -600,7 +605,7 @@ class ZenithApp {
               keys.forEach((k) => {
                 if (
                   k.startsWith('workbox-precache') ||
-                  (k.startsWith('zenith-pwa-') && k !== 'zenith-pwa-v7.0.3')
+                  (k.startsWith('zenith-pwa-') && k !== 'zenith-pwa-v7.0.4')
                 ) {
                   void caches.delete(k);
                 }
@@ -1434,22 +1439,37 @@ class ZenithApp {
     this.setupDialogLightDismissFallback(dialog);
     const escapeHtml = (str: string) =>
       str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-    const safeBody = escapeHtml(payload.body)
-      .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
-      .replace(/\n/g, '<br />');
+    const formatText = (str: string) =>
+      escapeHtml(str)
+        .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
+        .replace(/\n/g, '<br />');
+
+    const sectionsHtml =
+      payload.sections && payload.sections.length > 0
+        ? payload.sections
+            .map(
+              (sec) => `
+          <div class="shared-content-section">
+            ${sec.heading ? `<h3 class="shared-section-heading">${escapeHtml(sec.heading)}</h3>` : ''}
+            <p class="shared-section-text">${formatText(sec.text)}</p>
+          </div>
+        `
+            )
+            .join('')
+        : `<p class="shared-section-text">${formatText(payload.body)}</p>`;
 
     inner.innerHTML = `
       <div class="dialog-header">
-        <div>
+        <div style="min-inline-size:0; flex:1;">
           ${payload.badge ? `<span class="badge shared-content-badge">${escapeHtml(payload.badge)}</span>` : ''}
           <h2 id="shared-content-modal-title" class="shared-content-title">${escapeHtml(payload.title)}</h2>
           ${payload.subtitle ? `<p class="shared-content-subtitle">${escapeHtml(payload.subtitle)}</p>` : ''}
         </div>
-        <button type="button" id="close-shared-modal-btn" class="btn btn-icon" aria-label="Kapat">✕</button>
+        <button type="button" id="close-shared-modal-btn" class="btn btn-icon shared-close-btn" aria-label="Kapat">✕</button>
       </div>
 
       <div class="shared-content-body">
-        ${safeBody}
+        ${sectionsHtml}
       </div>
 
       <div class="shared-content-footer">
@@ -1460,15 +1480,32 @@ class ZenithApp {
       </div>
     `;
 
-    const closeAndClear = () => {
+    const closeAndShowNebula = (e?: Event) => {
+      e?.preventDefault();
+      e?.stopPropagation();
       clearShareParamFromUrl();
-      dialog.close();
+      try {
+        if (dialog.open) {
+          dialog.close();
+        }
+      } catch {
+        dialog.removeAttribute('open');
+      }
+      // Show full-screen black nebula splash with centered ZENITH wordmark
+      this.replayIntroVideo();
     };
-    document.getElementById('close-shared-modal-btn')?.addEventListener('click', closeAndClear);
-    document.getElementById('explore-from-shared-btn')?.addEventListener('click', closeAndClear);
+
+    const closeBtn = inner.querySelector('#close-shared-modal-btn');
+    const exploreBtn = inner.querySelector('#explore-from-shared-btn');
+    closeBtn?.addEventListener('click', closeAndShowNebula);
+    exploreBtn?.addEventListener('click', closeAndShowNebula);
 
     if (!dialog.open) {
-      dialog.showModal();
+      try {
+        dialog.showModal();
+      } catch {
+        dialog.setAttribute('open', '');
+      }
     }
   }
 
@@ -4398,9 +4435,31 @@ class ZenithApp {
                       badge: 'Kraliyet Yıldızı',
                       title: `★ ${star.name} — ${this.birthInput.fullName}`,
                       subtitle: `${star.persianTitle} • ${star.sign.name} ${star.degreeFormatted} (${star.house}. Ev)`,
-                      body:
-                        star.conjunctions[0]?.promiseText ||
-                        star.housePlacementInterpretation
+                      body: star.housePlacementInterpretation,
+                      sections: [
+                        {
+                          heading: `★ Yıldız Bilgisi (${star.constellation})`,
+                          text: `Kritik Derece: ${star.sign.name} ${star.fullFormatted} • Placidus Evi: ${star.house}. Ev • Karakter: ${star.planetaryNature}`
+                        },
+                        ...star.conjunctions.flatMap((c) => [
+                          {
+                            heading: `${c.headline} (Orb: ${c.orbFormatted})`,
+                            text: c.promiseText
+                          },
+                          {
+                            heading: 'Kraliyet Sınavı (Gölge Tuzağı / Nemesis)',
+                            text: c.shadowTestText
+                          },
+                          {
+                            heading: 'Zenith Kraliyet Tavsiyesi',
+                            text: c.actionAdvice
+                          }
+                        ]),
+                        {
+                          heading: `${star.house}. Ev Yerleşim Yorumu`,
+                          text: star.housePlacementInterpretation
+                        }
+                      ]
                     },
                     `royal_${star.id}`
                   )}

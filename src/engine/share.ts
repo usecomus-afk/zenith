@@ -4,6 +4,11 @@
  * so any info panel shared from Web or iOS TestFlight opens directly inside the Zenith PWA.
  */
 
+export interface ShareableSection {
+  heading?: string;
+  text: string;
+}
+
 export interface ShareablePanelPayload {
   v: 1;
   kind: 'big-three' | 'planets' | 'transits' | 'personality' | 'royal-star' | 'live-sky' | 'calendar' | 'chatbot';
@@ -11,10 +16,11 @@ export interface ShareablePanelPayload {
   subtitle?: string;
   badge?: string;
   body: string;
+  sections?: ShareableSection[];
 }
 
 const SHARE_BASE_URL = 'https://comus-core.web.app/zenith/';
-const MAX_BODY_LEN = 1200;
+const MAX_BODY_LEN = 4500;
 
 function bytesToBase64Url(bytes: Uint8Array): string {
   let binary = '';
@@ -36,13 +42,26 @@ function base64UrlToBytes(b64url: string): Uint8Array {
 }
 
 export function encodeSharePayload(payload: ShareablePanelPayload): string {
+  const cleanText = (s: string, max: number) =>
+    s
+      .replace(/[ \t]+/g, ' ')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim()
+      .slice(0, max);
+
   const compact: ShareablePanelPayload = {
     v: 1,
     kind: payload.kind,
-    title: payload.title.slice(0, 140),
-    subtitle: payload.subtitle ? payload.subtitle.slice(0, 140) : undefined,
+    title: payload.title.slice(0, 160),
+    subtitle: payload.subtitle ? payload.subtitle.slice(0, 180) : undefined,
     badge: payload.badge ? payload.badge.slice(0, 80) : undefined,
-    body: payload.body.replace(/\s+/g, ' ').trim().slice(0, MAX_BODY_LEN)
+    body: cleanText(payload.body, MAX_BODY_LEN),
+    sections: payload.sections
+      ?.slice(0, 12)
+      .map((sec) => ({
+        heading: sec.heading ? sec.heading.slice(0, 140) : undefined,
+        text: cleanText(sec.text, 1200)
+      }))
   };
   const json = JSON.stringify(compact);
   const bytes = new TextEncoder().encode(json);
@@ -54,20 +73,26 @@ export function decodeSharePayloadFromUrl(search?: string): ShareablePanelPayloa
     const query = search !== undefined ? search : window.location.search;
     const params = new URLSearchParams(query);
     const encoded = params.get('share');
-    if (!encoded || encoded.length > 8000) return null;
+    if (!encoded || encoded.length > 20000) return null;
     const bytes = base64UrlToBytes(encoded);
     const json = new TextDecoder().decode(bytes);
     const parsed = JSON.parse(json) as Partial<ShareablePanelPayload>;
-    if (!parsed || typeof parsed.title !== 'string' || typeof parsed.body !== 'string') {
+    if (!parsed || typeof parsed.title !== 'string') {
       return null;
     }
     return {
       v: 1,
       kind: (parsed.kind as ShareablePanelPayload['kind']) || 'big-three',
-      title: parsed.title.slice(0, 160),
-      subtitle: typeof parsed.subtitle === 'string' ? parsed.subtitle.slice(0, 160) : undefined,
+      title: parsed.title.slice(0, 180),
+      subtitle: typeof parsed.subtitle === 'string' ? parsed.subtitle.slice(0, 200) : undefined,
       badge: typeof parsed.badge === 'string' ? parsed.badge.slice(0, 100) : undefined,
-      body: parsed.body.slice(0, MAX_BODY_LEN + 100)
+      body: typeof parsed.body === 'string' ? parsed.body.slice(0, MAX_BODY_LEN + 200) : '',
+      sections: Array.isArray(parsed.sections)
+        ? parsed.sections.slice(0, 12).map((sec) => ({
+            heading: typeof sec?.heading === 'string' ? sec.heading.slice(0, 160) : undefined,
+            text: typeof sec?.text === 'string' ? sec.text.slice(0, 1400) : ''
+          }))
+        : undefined
     };
   } catch {
     return null;
