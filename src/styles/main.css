@@ -7466,6 +7466,133 @@ button:not(.btn-unstyled):not(.bottom-nav-item):active:not(:disabled) {
   margin: 0;
 }
 
+/* ==========================================================================
+   INFO PANEL SHARE BUTTON, TOAST & SHARED CONTENT PWA VIEWER
+   ========================================================================== */
+.zenith-share-row {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  inline-size: 100%;
+  margin-block-start: 0.65rem;
+  padding-block-start: 0.55rem;
+  border-block-start: 1px dashed rgba(200, 196, 176, 0.75);
+}
+
+.chatbot-msg .zenith-share-row {
+  border-block-start: none;
+  margin-block-start: 0.25rem;
+  padding-block-start: 0;
+  justify-content: flex-start;
+}
+
+.zenith-share-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  min-block-size: 44px;
+  min-inline-size: 44px;
+  padding: 0.42rem 0.82rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+  color: var(--p-green-hover);
+  font-family: var(--font-sans);
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.zenith-share-btn .ui-min-icon {
+  inline-size: 15px;
+  block-size: 15px;
+  flex-shrink: 0;
+}
+
+.zenith-share-btn:hover {
+  background: var(--p-green-light);
+  border-color: var(--p-green-border);
+}
+
+.zenith-toast {
+  position: fixed;
+  inset-block-end: calc(88px + env(safe-area-inset-bottom, 0px));
+  inset-inline-start: 50%;
+  transform: translate(-50%, 10px);
+  z-index: 100000;
+  max-inline-size: min(92vw, 380px);
+  padding: 0.65rem 1rem;
+  border-radius: var(--radius-pill);
+  background: var(--p-green-hover);
+  color: #FFFCFA;
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-align: center;
+  box-shadow: var(--shadow-modal);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.22s ease, transform 0.22s ease;
+}
+
+.zenith-toast.is-visible {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+.shared-content-badge {
+  margin-block-end: 0.35rem;
+  background: var(--p-green-light) !important;
+  color: var(--p-green-hover) !important;
+  border-color: var(--p-green-border) !important;
+}
+
+.shared-content-title {
+  font-family: var(--font-display);
+  font-size: 1.45rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  margin: 0;
+  line-height: 1.2;
+}
+
+.shared-content-subtitle {
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+  margin: 0.2rem 0 0;
+}
+
+.shared-content-body {
+  background: var(--bg-deep);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 0.95rem 1rem;
+  font-size: 0.9rem;
+  line-height: 1.6;
+  color: var(--text-primary);
+  max-block-size: 52dvh;
+  overflow-y: auto;
+  overflow-wrap: break-word;
+}
+
+.shared-content-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  padding-block-start: 0.5rem;
+  border-block-start: 1px solid var(--border);
+}
+
+.shared-content-brand {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+}
+
 
 
 

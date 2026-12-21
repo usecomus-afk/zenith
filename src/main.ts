@@ -69,6 +69,12 @@ import {
   trackScreenView
 } from './engine/analytics';
 import {
+  ShareablePanelPayload,
+  clearShareParamFromUrl,
+  decodeSharePayloadFromUrl,
+  shareInfoPanel
+} from './engine/share';
+import {
   ChatContextMode,
   ChatMessageItem,
   askZenithGemini,
@@ -137,7 +143,8 @@ const UI_ICONS = {
   mail: `<svg class="ui-min-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>`,
   chat: `<svg class="ui-min-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1.1-4.9A8 8 0 1 1 21 12z"/><circle cx="9" cy="12" r="0.9" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="0.9" fill="currentColor" stroke="none"/><circle cx="15" cy="12" r="0.9" fill="currentColor" stroke="none"/></svg>`,
   send: `<svg class="ui-min-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>`,
-  trash: `<svg class="ui-min-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>`
+  trash: `<svg class="ui-min-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>`,
+  share: `<svg class="ui-min-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>`
 };
 
 function renderBodyGlyph(glyph: string): string {
@@ -205,6 +212,9 @@ class ZenithApp {
   private subscriptionNotice: string | null = null;
   private bossTapCount = 0;
   private bossTapTimer: number | null = null;
+  private sharePayloads = new Map<string, ShareablePanelPayload>();
+  private shareToastTimer: number | null = null;
+  private pendingSharedPayload: ShareablePanelPayload | null = null;
 
   constructor(root: HTMLElement) {
     this.root = root;
@@ -212,6 +222,7 @@ class ZenithApp {
     this.authState = loadAuthStateSync();
     this.chatQuota = loadChatQuotaState();
     this.chatMessages = loadChatHistory();
+    this.pendingSharedPayload = decodeSharePayloadFromUrl();
     if (this.authState.currentUser) {
       this.birthInput = this.authState.currentUser.primaryChart;
     } else {
@@ -229,6 +240,13 @@ class ZenithApp {
     this.registerServiceWorker();
     this.renderShell();
     trackScreenView(this.activeMainView);
+    if (this.pendingSharedPayload) {
+      const payload = this.pendingSharedPayload;
+      this.pendingSharedPayload = null;
+      window.setTimeout(() => {
+        this.openSharedContentModal(payload);
+      }, 250);
+    }
     void this.initAsyncProfileRecovery();
   }
 
@@ -582,7 +600,7 @@ class ZenithApp {
               keys.forEach((k) => {
                 if (
                   k.startsWith('workbox-precache') ||
-                  (k.startsWith('zenith-pwa-') && k !== 'zenith-pwa-v7.0.2')
+                  (k.startsWith('zenith-pwa-') && k !== 'zenith-pwa-v7.0.3')
                 ) {
                   void caches.delete(k);
                 }
@@ -1052,6 +1070,14 @@ class ZenithApp {
         <div class="dialog-inner" id="subscription-modal-inner"></div>
       </dialog>
 
+      <!-- SHARED CONTENT PWA VIEWER DIALOG -->
+      <dialog id="shared-content-modal" class="zenith-dialog" closedby="any" aria-labelledby="shared-content-modal-title">
+        <div class="dialog-inner" id="shared-content-modal-inner"></div>
+      </dialog>
+
+      <!-- SHARE FEEDBACK TOAST -->
+      <div id="zenith-share-toast" class="zenith-toast" role="status" aria-live="polite" hidden></div>
+
       <!-- CONTACT MESSAGE DIALOG (İLETİŞİM MESAJ PENCERESİ) -->
       <dialog id="contact-modal" class="zenith-dialog" closedby="any" aria-labelledby="contact-modal-title">
         <div class="dialog-inner">
@@ -1345,6 +1371,107 @@ class ZenithApp {
     this.bindDOMEvents();
   }
 
+  private renderShareRowHtml(payload: ShareablePanelPayload, key: string): string {
+    this.sharePayloads.set(key, payload);
+    return `
+      <div class="zenith-share-row">
+        <button
+          type="button"
+          class="zenith-share-btn"
+          data-share-key="${key}"
+          aria-label="${payload.title} içeriğini paylaş"
+          title="Bağlantı olarak paylaş (PWA görünümü)"
+        >
+          ${UI_ICONS.share}
+          <span>Paylaş</span>
+        </button>
+      </div>
+    `;
+  }
+
+  private showShareToast(message: string): void {
+    const toast = document.getElementById('zenith-share-toast');
+    if (!toast) return;
+    toast.textContent = message;
+    toast.hidden = false;
+    toast.classList.add('is-visible');
+    if (this.shareToastTimer !== null) {
+      window.clearTimeout(this.shareToastTimer);
+    }
+    this.shareToastTimer = window.setTimeout(() => {
+      toast.classList.remove('is-visible');
+      window.setTimeout(() => {
+        toast.hidden = true;
+      }, 260);
+    }, 2400);
+  }
+
+  private bindShareButtons(rootEl: ParentNode = document): void {
+    rootEl.querySelectorAll<HTMLButtonElement>('[data-share-key]').forEach((btn) => {
+      if (btn.dataset.shareBound === '1') return;
+      btn.dataset.shareBound = '1';
+      btn.addEventListener('click', async () => {
+        const key = btn.getAttribute('data-share-key');
+        if (!key) return;
+        const payload = this.sharePayloads.get(key);
+        if (!payload) return;
+        const result = await shareInfoPanel(payload);
+        trackAnalyticsEvent('panel_shared', { kind: payload.kind, status: result.status });
+        if (result.status === 'copied') {
+          this.showShareToast('Paylaşım bağlantısı kopyalandı! Açıldığında PWA olarak görünür.');
+        } else if (result.status === 'error') {
+          this.showShareToast('Bağlantı kopyalanamadı, lütfen tekrar deneyin.');
+        }
+      });
+    });
+  }
+
+  private openSharedContentModal(payload: ShareablePanelPayload): void {
+    const dialog = document.getElementById('shared-content-modal') as HTMLDialogElement | null;
+    const inner = document.getElementById('shared-content-modal-inner');
+    if (!dialog || !inner) return;
+
+    this.setupDialogLightDismissFallback(dialog);
+    const escapeHtml = (str: string) =>
+      str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const safeBody = escapeHtml(payload.body)
+      .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
+      .replace(/\n/g, '<br />');
+
+    inner.innerHTML = `
+      <div class="dialog-header">
+        <div>
+          ${payload.badge ? `<span class="badge shared-content-badge">${escapeHtml(payload.badge)}</span>` : ''}
+          <h2 id="shared-content-modal-title" class="shared-content-title">${escapeHtml(payload.title)}</h2>
+          ${payload.subtitle ? `<p class="shared-content-subtitle">${escapeHtml(payload.subtitle)}</p>` : ''}
+        </div>
+        <button type="button" id="close-shared-modal-btn" class="btn btn-icon" aria-label="Kapat">✕</button>
+      </div>
+
+      <div class="shared-content-body">
+        ${safeBody}
+      </div>
+
+      <div class="shared-content-footer">
+        <span class="shared-content-brand">ZENITH • Paylaşılan Gökyüzü İçeriği</span>
+        <button type="button" id="explore-from-shared-btn" class="btn btn-primary">
+          Uygulamayı Aç
+        </button>
+      </div>
+    `;
+
+    const closeAndClear = () => {
+      clearShareParamFromUrl();
+      dialog.close();
+    };
+    document.getElementById('close-shared-modal-btn')?.addEventListener('click', closeAndClear);
+    document.getElementById('explore-from-shared-btn')?.addEventListener('click', closeAndClear);
+
+    if (!dialog.open) {
+      dialog.showModal();
+    }
+  }
+
   private renderChatbotViewHtml(): string {
     const quota = getQuotaSummary(this.chatQuota);
     const savedCharts = this.getSavedChartsList();
@@ -1581,6 +1708,26 @@ class ZenithApp {
                   }
                 </div>
                 <div class="chatbot-msg-bubble">${formatChatText(msg.text)}</div>
+                ${
+                  msg.role === 'assistant'
+                    ? this.renderShareRowHtml(
+                        {
+                          v: 1,
+                          kind: 'chatbot',
+                          badge: 'Zenith Asistan',
+                          title: `${this.birthInput.fullName} — Astroloji Yorumu`,
+                          subtitle:
+                            msg.mode === 'natal'
+                              ? 'Doğum Haritası'
+                              : msg.mode === 'live-sky'
+                                ? 'Canlı Gökyüzü'
+                                : 'İki Harita Uyumu',
+                          body: msg.text
+                        },
+                        `chat_${msg.id}`
+                      )
+                    : ''
+                }
               </article>
             `
                   )
@@ -1644,6 +1791,7 @@ class ZenithApp {
 
     const listEl = document.getElementById('chatbot-messages-list');
     if (listEl) listEl.scrollTop = listEl.scrollHeight;
+    this.bindShareButtons(pageEl);
 
     document.getElementById('open-subscription-modal-btn')?.addEventListener('click', () => {
       this.subscriptionNotice = null;
@@ -2797,7 +2945,22 @@ class ZenithApp {
                 </div>`
           }
         </div>
+        ${this.renderShareRowHtml(
+          {
+            v: 1,
+            kind: 'live-sky',
+            badge: 'Canlı Gökyüzü',
+            title: `Anlık ${tp.name} — ${tp.sign.name} (${tp.degreeFormatted})`,
+            subtitle: `${this.birthInput.fullName} • Natal ${tp.house}. Ev (${houseMeta.shortArena})`,
+            body:
+              matchingTransits.length > 0
+                ? matchingTransits.map((tr) => `${tr.headline}\n${tr.summary}`).join('\n\n')
+                : `Gökyüzündeki ${tp.name}, doğum haritanızın ${tp.house}. evinden (${houseMeta.shortArena}) geçiyor.`
+          },
+          `livesky_${tp.id}`
+        )}
       `;
+      this.bindShareButtons(detailEl);
     }
   }
 
@@ -3411,8 +3574,20 @@ class ZenithApp {
             })
             .join('')}
         </div>
+        ${this.renderShareRowHtml(
+          {
+            v: 1,
+            kind: 'big-three',
+            badge: 'Büyük Üçlü',
+            title: `${this.birthInput.fullName} — Doğum Haritası Özeti`,
+            subtitle: `Güneş ${sun.sign.name} • Ay ${moon.sign.name} • Yükselen ${asc.sign.name}`,
+            body: `Güneş: ${sun.fullFormatted} (${sun.house}. Ev)\nAy: ${moon.fullFormatted} (${moon.house}. Ev)\nYükselen (ASC): ${asc.fullFormatted}\nTepe Noktası (MC): ${mc.fullFormatted}\nElement Dağılımı: Ateş %${this.chart.elementCounts.fire.percentage}, Toprak %${this.chart.elementCounts.earth.percentage}, Hava %${this.chart.elementCounts.air.percentage}, Su %${this.chart.elementCounts.water.percentage}`
+          },
+          'tab_big_three'
+        )}
       `;
       this.bindRoyalFocusButtons(container);
+      this.bindShareButtons(container);
       return;
     }
 
@@ -3507,6 +3682,19 @@ class ZenithApp {
             })
             .join('')}
         </div>
+        ${this.renderShareRowHtml(
+          {
+            v: 1,
+            kind: 'planets',
+            badge: 'Gezegen Tablosu',
+            title: `${this.birthInput.fullName} — Gezegen Yerleşimleri`,
+            subtitle: `${this.birthInput.birthDate} • ${this.birthInput.location.name}`,
+            body: this.chart.planets
+              .map((p) => `${p.name}: ${p.fullFormatted} (${p.house}. Ev${p.isRetrograde ? ' • Retro' : ''})`)
+              .join('\n')
+          },
+          'tab_planets'
+        )}
       `;
 
       container.querySelectorAll('tr[data-row-planet]').forEach((row) => {
@@ -3520,6 +3708,7 @@ class ZenithApp {
           }
         });
       });
+      this.bindShareButtons(container);
       return;
     }
 
@@ -4040,6 +4229,7 @@ class ZenithApp {
     if (this.activeTab === 'royal-stars') {
       container.innerHTML = this.renderRoyalStarsCardsHtml();
       this.bindRoyalFocusButtons(container);
+      this.bindShareButtons(container);
       return;
     }
   }
@@ -4200,6 +4390,20 @@ class ZenithApp {
                       ${formatMarkdownBold(star.housePlacementInterpretation)}
                     </div>
                   </div>
+
+                  ${this.renderShareRowHtml(
+                    {
+                      v: 1,
+                      kind: 'royal-star',
+                      badge: 'Kraliyet Yıldızı',
+                      title: `★ ${star.name} — ${this.birthInput.fullName}`,
+                      subtitle: `${star.persianTitle} • ${star.sign.name} ${star.degreeFormatted} (${star.house}. Ev)`,
+                      body:
+                        star.conjunctions[0]?.promiseText ||
+                        star.housePlacementInterpretation
+                    },
+                    `royal_${star.id}`
+                  )}
                 </article>
               `;
             })
@@ -6206,6 +6410,7 @@ class ZenithApp {
 
     // 8. Royal Star Focus & Analysis Jump Buttons on Birth Chart Page
     this.bindRoyalFocusButtons(document);
+    this.bindShareButtons(document);
 
     document.querySelectorAll<HTMLElement>('[data-open-royal-analysis]').forEach((btn) => {
       btn.addEventListener('click', () => {
