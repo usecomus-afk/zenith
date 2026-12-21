@@ -54,12 +54,20 @@ import {
   EXTRA_QUESTION_PACKS,
   SUBSCRIPTION_TIERS,
   SubscriptionTierId,
+  activateBossMode,
   addExtraQuestionPack,
   changeSubscriptionTier,
   consumeOneQuestionCredit,
+  deactivateBossMode,
   getQuotaSummary,
+  isBossModeActive,
   loadChatQuotaState
 } from './engine/subscription';
+import {
+  initZenithAnalytics,
+  trackAnalyticsEvent,
+  trackScreenView
+} from './engine/analytics';
 import {
   ChatContextMode,
   ChatMessageItem,
@@ -195,6 +203,8 @@ class ZenithApp {
   private chatIsLoading = false;
   private chatDraftText = '';
   private subscriptionNotice: string | null = null;
+  private bossTapCount = 0;
+  private bossTapTimer: number | null = null;
 
   constructor(root: HTMLElement) {
     this.root = root;
@@ -211,12 +221,14 @@ class ZenithApp {
     this.locationSearchResults = PRESET_LOCATIONS.slice(0, 8);
     this.newChartSelectedLocation = this.birthInput.location;
     this.newChartLocationResults = PRESET_LOCATIONS.slice(0, 8);
+    initZenithAnalytics();
     this.recalculateChart();
     this.initNativeAppFeelGuards();
     this.initIntroSplashVideo();
     this.initPwaInstallListener();
     this.registerServiceWorker();
     this.renderShell();
+    trackScreenView(this.activeMainView);
     void this.initAsyncProfileRecovery();
   }
 
@@ -570,7 +582,7 @@ class ZenithApp {
               keys.forEach((k) => {
                 if (
                   k.startsWith('workbox-precache') ||
-                  (k.startsWith('zenith-pwa-') && k !== 'zenith-pwa-v7.0.1')
+                  (k.startsWith('zenith-pwa-') && k !== 'zenith-pwa-v7.0.2')
                 ) {
                   void caches.delete(k);
                 }
@@ -943,6 +955,11 @@ class ZenithApp {
                   this.authState.currentUser
                     ? `<span class="profile-tz-chip" style="color:#27500A; border-color:#C0DD97; background:#EAF3DE;">${UI_ICONS.check} <span>Hesap: ${this.authState.currentUser.email}</span></span>`
                     : `<span class="profile-tz-chip" style="color:#27500A; border-color:#C0DD97; background:#EAF3DE;">${UI_ICONS.check} <span>Cihazda Kayıtlı</span></span>`
+                }
+                ${
+                  isBossModeActive(this.chatQuota)
+                    ? `<span class="profile-tz-chip" style="color:var(--p-terracotta-dark); border-color:var(--logo-orange-border); background:var(--p-terracotta-soft);"><strong>★ BOSS • Sınırsız Erişim</strong></span>`
+                    : ''
                 }
               </div>
               ${
@@ -1379,7 +1396,7 @@ class ZenithApp {
       <section class="chatbot-header-card">
         <div class="chatbot-header-top">
           <div class="chatbot-brand-info">
-            <h1 class="chatbot-title">${UI_ICONS.sparkle} <span>Zenith Asistan</span></h1>
+            <h1 class="chatbot-title" id="chatbot-boss-trigger" style="cursor:pointer;" title="Zenith Asistan">${UI_ICONS.sparkle} <span>Zenith Asistan</span></h1>
             <p class="chatbot-subtitle">Gemini destekli kişisel astroloji rehberin</p>
           </div>
           <button
@@ -1389,25 +1406,36 @@ class ZenithApp {
             aria-haspopup="dialog"
           >
             ${UI_ICONS.crown}
-            <span>${quota.tier.name} • Paketler</span>
+            <span>${quota.isBoss ? 'BOSS • Sınırsız' : `${quota.tier.name} • Paketler`}</span>
           </button>
         </div>
 
         <div class="chatbot-quota-bar" role="status" aria-live="polite">
-          <div class="chatbot-quota-item">
-            <span class="chatbot-quota-label">Günlük Hak</span>
-            <strong class="chatbot-quota-value">${quota.dailyRemaining}/${quota.dailyLimit}</strong>
-          </div>
-          <div class="chatbot-quota-divider" aria-hidden="true"></div>
-          <div class="chatbot-quota-item">
-            <span class="chatbot-quota-label">Ekstra Soru</span>
-            <strong class="chatbot-quota-value chatbot-quota-extra">+${quota.extraCredits}</strong>
-          </div>
-          <div class="chatbot-quota-divider" aria-hidden="true"></div>
-          <div class="chatbot-quota-item">
-            <span class="chatbot-quota-label">Toplam Kalan</span>
-            <strong class="chatbot-quota-value">${quota.totalAvailable}</strong>
-          </div>
+          ${
+            quota.isBoss
+              ? `
+            <div class="chatbot-quota-item" style="grid-column: 1 / -1;">
+              <span class="chatbot-quota-label">Tekil Ayrıcalıklı Profil</span>
+              <strong class="chatbot-quota-value" style="color:var(--p-green);">★ BOSS — Paket &amp; Soru Sınırı Yok (∞)</strong>
+            </div>
+          `
+              : `
+            <div class="chatbot-quota-item">
+              <span class="chatbot-quota-label">Günlük Hak</span>
+              <strong class="chatbot-quota-value">${quota.dailyRemaining}/${quota.dailyLimit}</strong>
+            </div>
+            <div class="chatbot-quota-divider" aria-hidden="true"></div>
+            <div class="chatbot-quota-item">
+              <span class="chatbot-quota-label">Ekstra Soru</span>
+              <strong class="chatbot-quota-value chatbot-quota-extra">+${quota.extraCredits}</strong>
+            </div>
+            <div class="chatbot-quota-divider" aria-hidden="true"></div>
+            <div class="chatbot-quota-item">
+              <span class="chatbot-quota-label">Toplam Kalan</span>
+              <strong class="chatbot-quota-value">${quota.totalAvailable}</strong>
+            </div>
+          `
+          }
         </div>
       </section>
 
@@ -1630,7 +1658,38 @@ class ZenithApp {
     document.getElementById('chatbot-go-profile-btn')?.addEventListener('click', () => {
       this.activeMainView = 'profile';
       this.renderShell();
+      trackScreenView('profile');
       window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+
+    // Discreet 5-tap trigger to toggle privileged BOSS profile on the owner's device
+    document.getElementById('chatbot-boss-trigger')?.addEventListener('click', () => {
+      this.bossTapCount += 1;
+      if (this.bossTapTimer !== null) {
+        window.clearTimeout(this.bossTapTimer);
+      }
+      this.bossTapTimer = window.setTimeout(() => {
+        this.bossTapCount = 0;
+        this.bossTapTimer = null;
+      }, 2200);
+
+      if (this.bossTapCount >= 5) {
+        this.bossTapCount = 0;
+        if (this.bossTapTimer !== null) {
+          window.clearTimeout(this.bossTapTimer);
+          this.bossTapTimer = null;
+        }
+        if (isBossModeActive(this.chatQuota)) {
+          this.chatQuota = deactivateBossMode(this.chatQuota);
+          this.subscriptionNotice = 'BOSS ayrıcalıklı modu kapatıldı. Standart paket limitleri aktif.';
+        } else {
+          this.chatQuota = activateBossMode(this.chatQuota);
+          this.subscriptionNotice = '★ BOSS ayrıcalıklı profili bu cihazda etkinleştirildi. Paket ve soru sınırı kaldırıldı (∞).';
+          trackAnalyticsEvent('boss_mode_enabled');
+        }
+        rerenderChat();
+        this.openSubscriptionModal();
+      }
     });
 
     pageEl.querySelectorAll<HTMLButtonElement>('[data-chat-mode]').forEach((btn) => {
@@ -1699,6 +1758,10 @@ class ZenithApp {
         createdAt: Date.now(),
         usedSource: quotaCheck.usedSource === 'extra' ? 'extra' : 'daily'
       };
+      trackAnalyticsEvent('chatbot_question_sent', {
+        mode: this.chatMode,
+        source: quotaCheck.usedSource
+      });
       this.chatMessages.push(userMsg);
       saveChatHistory(this.chatMessages);
       this.chatIsLoading = true;
@@ -1773,7 +1836,11 @@ class ZenithApp {
             ${UI_ICONS.crown} <span>Abonelik Paketleri &amp; Ekstra Soru</span>
           </h2>
           <p style="font-size:0.78rem; color:var(--text-secondary);">
-            Mevcut paket: <strong>${quota.tier.name}</strong> • Günlük kalan: <strong>${quota.dailyRemaining}/${quota.dailyLimit}</strong> • Ekstra soru: <strong>+${quota.extraCredits}</strong>
+            ${
+              quota.isBoss
+                ? `Mevcut profil: <strong style="color:var(--p-green);">★ BOSS (Sınırsız)</strong> • Paket ve günlük soru sınırı yok`
+                : `Mevcut paket: <strong>${quota.tier.name}</strong> • Günlük kalan: <strong>${quota.dailyRemaining}/${quota.dailyLimit}</strong> • Ekstra soru: <strong>+${quota.extraCredits}</strong>`
+            }
           </p>
         </div>
         <button type="button" id="close-subscription-modal-btn" class="btn btn-icon" aria-label="Kapat">✕</button>
@@ -5763,6 +5830,7 @@ class ZenithApp {
         if (targetView && this.activeMainView !== targetView) {
           this.isLiveSkyMetaDropdownOpen = false;
           this.activeMainView = targetView;
+          trackScreenView(targetView);
           this.renderShell();
           window.scrollTo({ top: 0, behavior: 'smooth' });
         } else if (targetView) {
@@ -5776,6 +5844,7 @@ class ZenithApp {
       if (this.activeMainView !== 'profile') {
         this.isLiveSkyMetaDropdownOpen = false;
         this.activeMainView = 'profile';
+        trackScreenView('profile');
         this.selectedModalLocation = this.birthInput.location;
         this.authFeedback = null;
         if (!this.authState.currentUser && this.authState.accounts.length === 0) {
