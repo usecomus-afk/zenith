@@ -20,5 +20,11 @@
     "scrollEnabled": true,
     "allowsLinkPreview": false,
     "preferredContentMode": "mobile"
+  },
+  "android": {
+    "backgroundColor": "#F6F1E8",
+    "allowMixedContent": false,
+    "captureInput": true,
+    "webContentsDebuggingEnabled": false
   }
 }

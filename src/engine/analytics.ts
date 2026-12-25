@@ -32,9 +32,14 @@ function getOrCreateAnonymousDeviceId(): string {
   }
 }
 
-export function detectAppPlatform(): 'ios_capacitor' | 'pwa_standalone' | 'web_browser' {
+export function detectAppPlatform(): 'ios_capacitor' | 'android_capacitor' | 'pwa_standalone' | 'web_browser' {
   try {
-    const cap = (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor;
+    const cap = (window as unknown as {
+      Capacitor?: { isNativePlatform?: () => boolean; getPlatform?: () => string };
+    }).Capacitor;
+    if (cap?.getPlatform?.() === 'android') {
+      return 'android_capacitor';
+    }
     if (cap?.isNativePlatform?.() || window.location.protocol === 'capacitor:') {
       return 'ios_capacitor';
     }
