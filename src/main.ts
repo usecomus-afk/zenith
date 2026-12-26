@@ -626,7 +626,7 @@ class ZenithApp {
               keys.forEach((k) => {
                 if (
                   k.startsWith('workbox-precache') ||
-                  (k.startsWith('zenith-pwa-') && k !== 'zenith-pwa-v7.0.8')
+                  (k.startsWith('zenith-pwa-') && k !== 'zenith-pwa-v7.0.9')
                 ) {
                   void caches.delete(k);
                 }

@@ -506,11 +506,11 @@ const FALL_MAP: Partial<Record<BodyId, ZodiacSignId>> = {
 function evaluateDignity(
   bodyId: BodyId,
   sign: ZodiacSignMeta
-): 'Yönetici' | 'Yücelim' | 'Zarar' | 'Düşüş' | 'Peregrin' {
+): 'Yönetici' | 'Yücelim' | 'Zıt Burç' | 'Düşüş' | 'Peregrin' {
   if (sign.ruler === bodyId || sign.classicalRuler === bodyId) return 'Yönetici';
   if (EXALTATION_MAP[bodyId] === sign.id) return 'Yücelim';
   const oppSign = ZODIAC_SIGNS[(sign.index + 6) % 12];
-  if (oppSign.ruler === bodyId || oppSign.classicalRuler === bodyId) return 'Zarar';
+  if (oppSign.ruler === bodyId || oppSign.classicalRuler === bodyId) return 'Zıt Burç';
   if (FALL_MAP[bodyId] === sign.id) return 'Düşüş';
   return 'Peregrin';
 }

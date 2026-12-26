@@ -78,7 +78,7 @@ export interface PlanetPosition {
   fullFormatted: string; // e.g. "18° 42' Akrep"
   house: number; // 1..12
   dispositorId: BodyId;
-  dignity?: 'Yönetici' | 'Yücelim' | 'Zarar' | 'Düşüş' | 'Peregrin';
+  dignity?: 'Yönetici' | 'Yücelim' | 'Zıt Burç' | 'Düşüş' | 'Peregrin';
 }
 
 export interface AnglePosition {
